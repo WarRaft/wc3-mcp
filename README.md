@@ -231,6 +231,13 @@ per step.
 | `w3e_points` | the points of a region (4096 at most): world position, height (and from zero), water, texture (index and rawcode), ramp, blight, water, boundary, edge, variations, cliff level and texture |
 | `w3e_set`    | sets fields on every point of a region; a texture by index or rawcode from the ground list; values are checked against the file first |
 
+### AI editor's files
+
+| Tool | What it does |
+|------|------|
+| `wai_text` | a `.wai` (a map's `war3map.wai`) as text: BNI, `[wai]`, then `[condition]` (a test as a trigger's line), `[build]`, `[harvest]`, `[target]`, `[group]`, `[player]`; its functions read with the layers' `UI\TriggerData.txt` and `UI\AIEditorData.txt` |
+| `wai_write` | that text written back as a `.wai` (a new one too), checked first |
+
 ### Map info
 
 A map's `war3map.w3i` (the Scenario menu: name, author, description,
