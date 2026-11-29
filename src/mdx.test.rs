@@ -117,3 +117,29 @@ fn keys_through_the_tool() {
     assert!(e.contains("translation, rotation or scaling"), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn bones_and_rigging_through_the_tool() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-mdx-rig-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("M.mdx");
+    let mut m = mdx_rs::parse(&model()).unwrap();
+    m.chunks.retain(|c| !matches!(c, Chunk::Other { .. }));
+    std::fs::write(&file, m.to_bytes().unwrap()).unwrap();
+    let r = call("mdx_edit", &json!({"path": file, "ops": [
+        {"op": "add_bone", "name": "Root", "pivot": [0, 0, 0]},
+        {"op": "add_bone", "name": "Arm", "parent": "Root", "pivot": [0, 0, 50]},
+        {"op": "rig", "geoset": 0, "vertices": "all", "bones": ["Root"]},
+        {"op": "rig", "geoset": 0, "vertices": [1, 2], "bones": [{"name": "Arm"}, "Root"]},
+        {"op": "set_parent", "node": "Arm", "parent": null},
+        {"op": "set_pivot", "node": "Arm", "pivot": [1, 2, 3]},
+    ]})).unwrap().unwrap();
+    assert_eq!(r["done"].as_array().unwrap().len(), 6, "{r}");
+    let m = mdx_rs::parse(&std::fs::read(&file).unwrap()).unwrap();
+    let g = &m.geosets()[0];
+    assert_eq!((g.vertex_groups.clone(), g.matrix_groups.clone(), g.matrix_indices.clone()), (vec![0, 1, 1], vec![1, 2], vec![0, 1, 0]));
+    assert_eq!((m.bones()[1].node.parent_id, m.pivots()[1]), (u32::MAX, [1.0, 2.0, 3.0]));
+    let e = call("mdx_edit", &json!({"path": file, "ops": [{"op": "rig", "geoset": 0, "vertices": {"of": "Nobody"}, "bones": ["Arm"]}]})).unwrap().unwrap_err();
+    assert!(e.contains("Nobody"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

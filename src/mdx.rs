@@ -33,7 +33,7 @@ pub fn tools() -> Value {
         }, "required": ["path"]},
     }, {
         "name": "mdx_edit",
-        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}. Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
+        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}; the skeleton: add_bone {name, parent, pivot: [x, y, z]} (the next object id; a bone with no keys yet), set_parent {node, parent} (none: at the top; no loops), set_pivot {node, pivot}, rig {geoset, vertices: \"all\" | [indices] | {min: [x, y, z], max: [x, y, z]} | {of: a bone's name}, bones: [names] or [{name, weight}]} (the vertices go with those bones, bones or helpers: their matrix group found or added, the groups no vertex has any longer taken out; a Reforged model's skin too, 4 bones at most, the weights shared out of 255). Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "The model, as for mdx_info"},
             "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
@@ -136,6 +136,42 @@ fn string(o: &Value, key: &str) -> Result<Option<String>, String> {
     }
 }
 
+fn point(o: &Value, key: &str) -> Result<Option<[f32; 3]>, String> {
+    match numbers(o, key)? {
+        None => Ok(None),
+        Some(v) => <[f32; 3]>::try_from(v.as_slice()).map(Some).map_err(|_| format!("`{key}`: [x, y, z]")),
+    }
+}
+
+/// `vertices`: "all", [indices], {"min": [..], "max": [..]} or {"of": "Bone"}.
+fn vertices(o: &Value) -> Result<mdx_rs::edit::Vertices, String> {
+    use mdx_rs::edit::Vertices;
+    let why = "`vertices`: \"all\", a list of indices, {\"min\": [x, y, z], \"max\": [x, y, z]} or {\"of\": a bone's name}";
+    Ok(match o.get("vertices") {
+        None => return Err(why.into()),
+        Some(Value::String(s)) if s == "all" => Vertices::All,
+        Some(Value::Array(a)) => Vertices::Indices(a.iter().map(|v| v.as_u64().map(|n| n as usize).ok_or(why)).collect::<Result<_, _>>()?),
+        Some(v @ Value::Object(m)) if m.contains_key("of") => Vertices::Of(string(v, "of")?.ok_or(why)?),
+        Some(v @ Value::Object(_)) => Vertices::Box { min: point(v, "min")?.ok_or(why)?, max: point(v, "max")?.ok_or(why)? },
+        Some(_) => return Err(why.into()),
+    })
+}
+
+/// `bones`: names, or {"name", "weight"} each.
+fn rig_bones(o: &Value) -> Result<Vec<(String, Option<f32>)>, String> {
+    let why = "`bones`: a list of names, or of {\"name\": ..., \"weight\": ...}";
+    o.get("bones")
+        .and_then(Value::as_array)
+        .ok_or(why)?
+        .iter()
+        .map(|b| match b {
+            Value::String(s) => Ok((s.clone(), None)),
+            Value::Object(_) => Ok((string(b, "name")?.ok_or(why)?, number(b, "weight")?.map(|w| w as f32))),
+            _ => Err(why.to_string()),
+        })
+        .collect()
+}
+
 fn track(o: &Value) -> Result<mdx_rs::edit::TrackKind, String> {
     let t = string(o, "track")?.ok_or("`track` is needed: translation, rotation or scaling")?;
     mdx_rs::edit::TrackKind::from_name(&t).ok_or(format!("track {t:?}: translation, rotation or scaling"))
@@ -186,6 +222,10 @@ fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
             };
             Op::SetTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, interpolation, global_sequence: number(o, "global_sequence")?.map(|n| n as i32) }
         }
+        "add_bone" => Op::AddBone { name: string(o, "name")?.ok_or("`name` is needed")?, parent: string(o, "parent")?, pivot: point(o, "pivot")?.unwrap_or([0.0; 3]) },
+        "set_parent" => Op::SetParent { node: string(o, "node")?.ok_or("`node` is needed")?, parent: string(o, "parent")? },
+        "set_pivot" => Op::SetPivot { node: string(o, "node")?.ok_or("`node` is needed")?, pivot: point(o, "pivot")?.ok_or("`pivot` is needed")? },
+        "rig" => Op::Rig { geoset: need(o, "geoset")?, vertices: vertices(o)?, bones: rig_bones(o)? },
         "delete_track" => Op::DeleteTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)? },
         "scale" => Op::Scale { factor: f32_of("factor")?.ok_or("`factor` is needed")? },
         "translate" => {
@@ -196,7 +236,7 @@ fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
             }
             Op::Translate { by: v }
         }
-        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents, set_key, delete_key, set_track, delete_track")),
+        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents, set_key, delete_key, set_track, delete_track, add_bone, set_parent, set_pivot, rig")),
     })
 }
 
