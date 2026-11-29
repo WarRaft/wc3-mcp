@@ -217,6 +217,28 @@ fn the_tile_setter_on_the_file() {
 }
 
 #[test]
+fn what_world_editor_makes_on_save_made_again() {
+    let dir = temp("derive");
+    std::fs::write(dir.join("wc3.bni"), "[map]\nroot=map\n").unwrap();
+    std::fs::create_dir_all(dir.join("map")).unwrap();
+    let mut t = terrain();
+    t.width = 33;
+    t.height = 33;
+    t.points = vec![t.points[0]; 33 * 33];
+    std::fs::write(dir.join("map/war3map.w3e"), t.to_bytes().unwrap()).unwrap();
+    let out = run("map_derive", json!({"project": dir})).unwrap();
+    assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out}");
+    let wpm = wpm_rs::parse(&std::fs::read(dir.join("map/war3map.wpm")).unwrap()).unwrap();
+    assert_eq!((wpm.width, wpm.height), (128, 128));
+    assert!(dir.join("map/war3mapMap.blp").exists() && dir.join("map/war3map.mmp").exists());
+    // One alone.
+    std::fs::remove_file(dir.join("map/war3map.mmp")).unwrap();
+    let out = run("map_derive", json!({"project": dir, "what": ["icons"]})).unwrap();
+    assert_eq!(out["written"].as_array().unwrap().len(), 1);
+    assert!(run("map_derive", json!({"project": dir, "what": ["shadows"]})).unwrap_err().contains("pathing, minimap or icons"));
+}
+
+#[test]
 fn a_projects_map_resized() {
     let dir = temp("resize");
     std::fs::write(dir.join("wc3.bni"), "[map]\nroot=map\n").unwrap();

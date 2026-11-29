@@ -116,6 +116,14 @@ pub fn tools() -> Value {
             }, "required": ["project"]},
         },
         {
+            "name": "map_derive",
+            "description": "Makes again what World Editor makes on save from the rest of a project's map, after the terrain or what's placed changed (w3e_brush, w3e_tiles, w3e_set, doo_new, doo_set ...): war3map.wpm (the pathing: the ground's, the cliffs', the doodads' and buildings' pathing textures; made anew, so pathing painted by hand is lost: leave `pathing` out to keep it), war3mapMap.blp (the minimap's picture) and war3map.mmp (its icons: gold mines, neutral buildings, start locations); each written where it came from. The same code as the wc3-rs editor's save.",
+            "inputSchema": {"type": "object", "properties": {
+                "project": {"type": "string", "description": "The project's folder (its wc3.bni)"},
+                "what": {"type": "array", "items": {"type": "string", "enum": ["pathing", "minimap", "icons"]}, "description": "What to make (default all three)"},
+            }, "required": ["project"]},
+        },
+        {
             "name": "w3e_points",
             "description": "The terrain's points in a region (column x, row y from the bottom left; at most 4096 at once): world position, height (8192 is zero), water, ground texture, flags (ramp, blight, water, boundary, edge), variations, cliff level and texture.",
             "inputSchema": {"type": "object", "properties": points_props, "required": ["x", "y"]},
@@ -149,6 +157,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "w3e_brush" => brush(args),
         "w3e_tiles" => tiles(args),
         "map_resize" => resize(args),
+        "map_derive" => derive(args),
         "w3e_set" => set(args),
         _ => return None,
     })
@@ -256,6 +265,22 @@ fn resize(args: &Value) -> Result<Value, String> {
         return Err(saved.message);
     }
     Ok(json!({"resized": done.message, "saved": saved.message, "width": s.terrain.width - 1, "height": s.terrain.height - 1, "margins": s.info.as_ref().map(|i| i.camera_complements)}))
+}
+
+fn derive(args: &Value) -> Result<Value, String> {
+    let root = std::path::PathBuf::from(crate::source::arg_str(args, "project")?);
+    let what: Vec<&str> = match args.get("what").and_then(Value::as_array) {
+        Some(l) => l.iter().filter_map(Value::as_str).collect(),
+        None => vec!["pathing", "minimap", "icons"],
+    };
+    if let Some(w) = what.iter().find(|w| !["pathing", "minimap", "icons"].contains(w)) {
+        return Err(format!("`what` {w:?}: pathing, minimap or icons"));
+    }
+    let mut s = wc3_editor::session::Session::open(&root)?;
+    s.draw();
+    let has = |w: &str| what.contains(&w);
+    let written = s.derive(has("pathing"), has("minimap"), has("icons"))?;
+    Ok(json!({"written": written}))
 }
 
 /// The longest side `w3e_image` draws, in pixels.
