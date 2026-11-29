@@ -33,7 +33,7 @@ pub fn tools() -> Value {
         }, "required": ["path"]},
     }, {
         "name": "mdx_edit",
-        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}; the skeleton: add_bone {name, parent, pivot: [x, y, z]} (the next object id; a bone with no keys yet), set_parent {node, parent} (none: at the top; no loops), set_pivot {node, pivot}, rig {geoset, vertices: \"all\" | [indices] | {min: [x, y, z], max: [x, y, z]} | {of: a bone's name}, bones: [names] or [{name, weight}]} (the vertices go with those bones, bones or helpers: their matrix group found or added, the groups no vertex has any longer taken out; a Reforged model's skin too, 4 bones at most, the weights shared out of 255); from another model of the same version (`from`: a path as `path` is, in `from_archive` or the game's files), as Retera's ImportPanel: import_geoset {from, geoset, bones: \"by_name\" (default) | \"add_missing\" (the bones it hasn't added, without keys, under their parents) | {to: a bone} (every vertex to it)} (a new material, its textures found by path or added; its visibility not imported), import_sequence {from, sequence (index or name), name, start} (the animation after this model's last, or at start; the keys of the nodes of the same names moved there, keys at its ends added where it had none; the nodes this model hasn't said); split_geoset {geoset, vertices} (the triangles all of whose vertices are picked into a geoset of their own, its visibility copied); add_team_color {geoset, vertices} (team colour under the geoset, or under those triangles split off first: a material of its own, its first layer team colour, the old one blended over it; classic and SD models); flip_normals {geoset (default every one), faces (the triangles' winding too)}; recalculate_normals {geoset, angle (default 45)} (from the triangles; shared across seams by triangles turning less than angle degrees). Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
+        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}; the skeleton: add_bone {name, parent, pivot: [x, y, z]} (the next object id; a bone with no keys yet), set_parent {node, parent} (none: at the top; no loops), set_pivot {node, pivot}, rig {geoset, vertices: \"all\" | [indices] | {min: [x, y, z], max: [x, y, z]} | {of: a bone's name}, bones: [names] or [{name, weight}]} (the vertices go with those bones, bones or helpers: their matrix group found or added, the groups no vertex has any longer taken out; a Reforged model's skin too, 4 bones at most, the weights shared out of 255); from another model of the same version (`from`: a path as `path` is, in `from_archive` or the game's files), as Retera's ImportPanel: import_geoset {from, geoset, bones: \"by_name\" (default) | \"add_missing\" (the bones it hasn't added, without keys, under their parents) | {to: a bone} (every vertex to it)} (a new material, its textures found by path or added; its visibility not imported), import_sequence {from, sequence (index or name), name, start} (the animation after this model's last, or at start; the keys of the nodes of the same names moved there, keys at its ends added where it had none; the nodes this model hasn't said); split_geoset {geoset, vertices} (the triangles all of whose vertices are picked into a geoset of their own, its visibility copied); add_team_color {geoset, vertices} (team colour under the geoset, or under those triangles split off first: a material of its own, its first layer team colour, the old one blended over it; classic and SD models); flip_normals {geoset (default every one), faces (the triangles' winding too)}; recalculate_normals {geoset, angle (default 45)} (from the triangles; shared across seams by triangles turning less than angle degrees); transform_vertices {geoset, vertices, scale (a number or [x, y, z]), rotate ([x, y, z] degrees, about X then Y then Z), translate, about (default the picked vertices' middle)} (normals turned with them), delete_vertices {geoset, vertices} (their triangles, and the vertices none has any longer). Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "The model, as for mdx_info"},
             "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
@@ -103,99 +103,10 @@ fn save(m: &mdx_rs::Model, to: &std::path::Path) -> Result<usize, String> {
     Ok(bytes.len())
 }
 
-fn number(o: &Value, key: &str) -> Result<Option<f64>, String> {
-    match o.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_f64().map(Some).ok_or(format!("`{key}`: a number")),
-    }
-}
-
-fn index(o: &Value, key: &str) -> Result<Option<u32>, String> {
-    match number(o, key)? {
-        Some(n) if n >= 0.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => Ok(Some(n as u32)),
-        Some(n) => Err(format!("`{key}`: {n} isn't a whole number from 0")),
-        None => Ok(None),
-    }
-}
-
-fn need(o: &Value, key: &str) -> Result<usize, String> {
-    index(o, key)?.map(|n| n as usize).ok_or(format!("`{key}` is needed"))
-}
-
-fn flag(o: &Value, key: &str) -> Result<Option<bool>, String> {
-    match o.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_bool().map(Some).ok_or(format!("`{key}`: true or false")),
-    }
-}
-
-fn string(o: &Value, key: &str) -> Result<Option<String>, String> {
-    match o.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_str().map(|s| Some(s.to_string())).ok_or(format!("`{key}`: a string")),
-    }
-}
-
-fn point(o: &Value, key: &str) -> Result<Option<[f32; 3]>, String> {
-    match numbers(o, key)? {
-        None => Ok(None),
-        Some(v) => <[f32; 3]>::try_from(v.as_slice()).map(Some).map_err(|_| format!("`{key}`: [x, y, z]")),
-    }
-}
-
-/// `vertices`: "all", [indices], {"min": [..], "max": [..]} or {"of": "Bone"}.
-fn vertices(o: &Value) -> Result<mdx_rs::edit::Vertices, String> {
-    use mdx_rs::edit::Vertices;
-    let why = "`vertices`: \"all\", a list of indices, {\"min\": [x, y, z], \"max\": [x, y, z]} or {\"of\": a bone's name}";
-    Ok(match o.get("vertices") {
-        None => return Err(why.into()),
-        Some(Value::String(s)) if s == "all" => Vertices::All,
-        Some(Value::Array(a)) => Vertices::Indices(a.iter().map(|v| v.as_u64().map(|n| n as usize).ok_or(why)).collect::<Result<_, _>>()?),
-        Some(v @ Value::Object(m)) if m.contains_key("of") => Vertices::Of(string(v, "of")?.ok_or(why)?),
-        Some(v @ Value::Object(_)) => Vertices::Box { min: point(v, "min")?.ok_or(why)?, max: point(v, "max")?.ok_or(why)? },
-        Some(_) => return Err(why.into()),
-    })
-}
-
-/// `bones`: names, or {"name", "weight"} each.
-fn rig_bones(o: &Value) -> Result<Vec<(String, Option<f32>)>, String> {
-    let why = "`bones`: a list of names, or of {\"name\": ..., \"weight\": ...}";
-    o.get("bones")
-        .and_then(Value::as_array)
-        .ok_or(why)?
-        .iter()
-        .map(|b| match b {
-            Value::String(s) => Ok((s.clone(), None)),
-            Value::Object(_) => Ok((string(b, "name")?.ok_or(why)?, number(b, "weight")?.map(|w| w as f32))),
-            _ => Err(why.to_string()),
-        })
-        .collect()
-}
-
-fn track(o: &Value) -> Result<mdx_rs::edit::TrackKind, String> {
-    let t = string(o, "track")?.ok_or("`track` is needed: translation, rotation or scaling")?;
-    mdx_rs::edit::TrackKind::from_name(&t).ok_or(format!("track {t:?}: translation, rotation or scaling"))
-}
-
-fn frame(o: &Value) -> Result<i32, String> {
-    let n = number(o, "frame")?.ok_or("`frame` is needed")?;
-    if n.fract() != 0.0 || n.abs() > i32::MAX as f64 {
-        return Err(format!("`frame`: {n} isn't a whole number"));
-    }
-    Ok(n as i32)
-}
-
-fn numbers(o: &Value, key: &str) -> Result<Option<Vec<f32>>, String> {
-    match o.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Array(a)) => a.iter().map(|v| v.as_f64().map(|n| n as f32).ok_or(format!("`{key}`: numbers"))).collect::<Result<Vec<_>, _>>().map(Some),
-        Some(_) => Err(format!("`{key}`: a list of numbers")),
-    }
-}
-
 /// The other model of an import: `from` (and `from_archive`), read as
 /// `path` is, through the same game and roots.
 fn other(args: &Value, o: &Value) -> Result<Box<mdx_rs::Model>, String> {
+    use mdx_rs::edit::json::string;
     let from = string(o, "from")?.ok_or("`from` is needed: the model to import from")?;
     let mut a = args.clone();
     a["path"] = json!(from);
@@ -208,76 +119,6 @@ fn other(args: &Value, o: &Value) -> Result<Box<mdx_rs::Model>, String> {
     mdx_rs::parse_file(&read(&a)?).map(Box::new).map_err(|e| format!("{from}: {e}"))
 }
 
-/// An operation of `ops`, from its JSON (`args`: the call's, for an
-/// import's other model).
-fn op(o: &Value, args: &Value) -> Result<mdx_rs::edit::Op, String> {
-    use mdx_rs::edit::{FILTER_MODES, Op};
-    let f32_of = |k: &str| number(o, k).map(|n| n.map(|n| n as f32));
-    Ok(match o.get("op").and_then(Value::as_str).ok_or("each operation needs `op`")? {
-        "set_model" => Op::SetModel { name: string(o, "name")?, blend_time: index(o, "blend_time")? },
-        "set_texture" => Op::SetTexture { index: need(o, "index")?, path: string(o, "path")?, replaceable_id: index(o, "replaceable_id")?, wrap_width: flag(o, "wrap_width")?, wrap_height: flag(o, "wrap_height")? },
-        "set_material" => Op::SetMaterial { index: need(o, "index")?, priority_plane: number(o, "priority_plane")?.map(|n| n as i32) },
-        "set_layer" => {
-            let filter_mode = match o.get("filter_mode") {
-                Some(Value::String(s)) => Some(FILTER_MODES.iter().position(|m| m.eq_ignore_ascii_case(s)).ok_or(format!("filter mode {s:?}: {}", FILTER_MODES.join(", ")))? as u32),
-                _ => index(o, "filter_mode")?,
-            };
-            Op::SetLayer { material: need(o, "material")?, layer: need(o, "layer")?, filter_mode, texture: index(o, "texture")?, alpha: f32_of("alpha")?, unshaded: flag(o, "unshaded")?, two_sided: flag(o, "two_sided")? }
-        }
-        "set_sequence" => Op::SetSequence { index: need(o, "index")?, name: string(o, "name")?, start: index(o, "start")?, end: index(o, "end")?, move_speed: f32_of("move_speed")?, rarity: f32_of("rarity")?, looping: flag(o, "looping")? },
-        "delete_sequence" => Op::DeleteSequence { index: need(o, "index")? },
-        "rename_node" => Op::RenameNode { name: string(o, "name")?.ok_or("`name` is needed")?, to: string(o, "to")?.ok_or("`to` is needed")? },
-        "delete_geoset" => Op::DeleteGeoset { index: need(o, "index")? },
-        "recalculate_extents" => Op::RecalculateExtents,
-        "set_key" => Op::SetKey { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, frame: frame(o)?, value: numbers(o, "value")?.ok_or("`value` is needed")?, in_tan: numbers(o, "in_tan")?, out_tan: numbers(o, "out_tan")? },
-        "delete_key" => Op::DeleteKey { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, frame: frame(o)? },
-        "set_track" => {
-            let interpolation = match o.get("interpolation") {
-                Some(Value::String(s)) => Some(mdx_rs::edit::INTERPOLATIONS.iter().position(|m| m.eq_ignore_ascii_case(s)).ok_or(format!("interpolation {s:?}: {}", mdx_rs::edit::INTERPOLATIONS.join(", ")))? as u32),
-                _ => index(o, "interpolation")?,
-            };
-            Op::SetTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, interpolation, global_sequence: number(o, "global_sequence")?.map(|n| n as i32) }
-        }
-        "add_bone" => Op::AddBone { name: string(o, "name")?.ok_or("`name` is needed")?, parent: string(o, "parent")?, pivot: point(o, "pivot")?.unwrap_or([0.0; 3]) },
-        "set_parent" => Op::SetParent { node: string(o, "node")?.ok_or("`node` is needed")?, parent: string(o, "parent")? },
-        "set_pivot" => Op::SetPivot { node: string(o, "node")?.ok_or("`node` is needed")?, pivot: point(o, "pivot")?.ok_or("`pivot` is needed")? },
-        "rig" => Op::Rig { geoset: need(o, "geoset")?, vertices: vertices(o)?, bones: rig_bones(o)? },
-        "import_geoset" => {
-            let bones = match o.get("bones") {
-                None | Some(Value::Null) => mdx_rs::edit::BoneMatch::ByName { add_missing: false },
-                Some(Value::String(s)) if s == "by_name" => mdx_rs::edit::BoneMatch::ByName { add_missing: false },
-                Some(Value::String(s)) if s == "add_missing" => mdx_rs::edit::BoneMatch::ByName { add_missing: true },
-                Some(v @ Value::Object(_)) => mdx_rs::edit::BoneMatch::To(string(v, "to")?.ok_or("`bones`: \"by_name\", \"add_missing\" or {\"to\": a bone}")?),
-                Some(_) => return Err("`bones`: \"by_name\", \"add_missing\" or {\"to\": a bone}".into()),
-            };
-            Op::ImportGeoset { from: other(args, o)?, geoset: need(o, "geoset")?, bones }
-        }
-        "split_geoset" => Op::SplitGeoset { geoset: need(o, "geoset")?, vertices: vertices(o)? },
-        "add_team_color" => Op::AddTeamColor { geoset: need(o, "geoset")?, vertices: if o.get("vertices").is_some_and(|v| !v.is_null()) { Some(vertices(o)?) } else { None } },
-        "flip_normals" => Op::FlipNormals { geoset: index(o, "geoset")?.map(|g| g as usize), faces: flag(o, "faces")?.unwrap_or(false) },
-        "recalculate_normals" => Op::RecalculateNormals { geoset: index(o, "geoset")?.map(|g| g as usize), angle: number(o, "angle")?.unwrap_or(45.0) as f32 },
-        "import_sequence" => {
-            let from = other(args, o)?;
-            let sequence = match o.get("sequence") {
-                Some(Value::String(name)) => from.sequences().iter().position(|s| s.name.text().eq_ignore_ascii_case(name)).ok_or(format!("the other model has no animation {name:?}"))?,
-                _ => need(o, "sequence")?,
-            };
-            Op::ImportSequence { from, sequence, name: string(o, "name")?, start: index(o, "start")? }
-        }
-        "delete_track" => Op::DeleteTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)? },
-        "scale" => Op::Scale { factor: f32_of("factor")?.ok_or("`factor` is needed")? },
-        "translate" => {
-            let by = o.get("by").and_then(Value::as_array).filter(|a| a.len() == 3).ok_or("`by`: [x, y, z]")?;
-            let mut v = [0.0; 3];
-            for (i, n) in by.iter().enumerate() {
-                v[i] = n.as_f64().ok_or("`by`: [x, y, z], numbers")? as f32;
-            }
-            Op::Translate { by: v }
-        }
-        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents, set_key, delete_key, set_track, delete_track, add_bone, set_parent, set_pivot, rig, import_geoset, import_sequence, split_geoset, add_team_color, flip_normals, recalculate_normals")),
-    })
-}
-
 fn edit(args: &Value) -> Result<Value, String> {
     let path = crate::source::arg_str(args, "path")?;
     let to = target(args)?;
@@ -285,7 +126,7 @@ fn edit(args: &Value) -> Result<Value, String> {
     let mut m = mdx_rs::parse_file(&read(args)?).map_err(|e| format!("{path}: {e}"))?;
     let mut said = Vec::new();
     for (i, o) in ops.iter().enumerate() {
-        let op = op(o, args).map_err(|e| format!("operation {i}: {e}"))?;
+        let op = mdx_rs::edit::json::op(o, &|x| other(args, x)).map_err(|e| format!("operation {i}: {e}"))?;
         said.push(mdx_rs::edit::apply(&mut m, &op).map_err(|e| format!("operation {i}: {e} (nothing written)"))?);
     }
     let bytes = save(&m, &to)?;
@@ -300,6 +141,7 @@ fn write(args: &Value) -> Result<Value, String> {
         None if args.get("archive").is_none() => path.into(),
         None => return Err(format!("{path} is in an archive: say where to write it (`to`)")),
     };
+    use mdx_rs::edit::json::index;
     let whole = match index(args, "from_line")? {
         None => text.to_string(),
         Some(from) => {
