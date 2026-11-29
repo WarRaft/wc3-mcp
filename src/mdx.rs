@@ -59,14 +59,14 @@ pub fn tools() -> Value {
         }, "required": ["path", "text"]},
     }, {
         "name": "mdx_export",
-        "description": "A model saved for other tools or another game, as WhiteoutFlakes' and Retera's Model Studio's Save As do: `gltf` a glTF 2.0 binary (.glb: its geosets and materials with their textures as PNGs read through the game's files, its skeleton with the attachments named, the skin, every animation sampled 30 times a second; Z up made Y up; the further levels of detail and, unless all_geosets, the geosets hidden at the start of Stand left out, as glTF can't hide them; particles, ribbons, lights, texture animations and geosets' visibility said left out), or `classic` a Reforged model (900 on) as the classic game reads it (800: each layer its diffuse texture, the normal, ORM, emissive, reflections slots dropped; the further levels of detail deleted; the skin made matrix groups, the weights the same each; Reforged's chunks classic hasn't left out). Says what was left out.",
+        "description": "A model saved for other tools or another game, as WhiteoutFlakes' and Retera's Model Studio's Save As do: `gltf` a glTF 2.0 binary (.glb: its geosets and materials with their textures as PNGs read through the game's files, its skeleton with the attachments named, the skin, every animation sampled 30 times a second; Z up made Y up; the further levels of detail and, unless all_geosets, the geosets hidden at the start of Stand left out, as glTF can't hide them; particles, ribbons, lights, texture animations and geosets' visibility said left out), or `classic` a Reforged model (900 on) as the classic game reads it (800: each layer its diffuse texture, the normal, ORM, emissive, reflections slots dropped; the further levels of detail deleted; the skin made matrix groups, the weights the same each; Reforged's chunks classic hasn't left out), or `reforged` a classic model in Reforged's format (1100, as Blizzard keeps the classic models in Reforged's storage: each layer its texture in slot 0 with the legacy shader, drawn as in classic; each geoset of level of detail 0). Says what was left out.",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "The model, as for mdx_info"},
             "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
             "game": crate::source::game_schema(),
             "roots": crate::source::roots_schema(),
             "project": crate::source::project_schema(),
-            "format": {"type": "string", "enum": ["gltf", "classic"], "description": "gltf (.glb) or classic (.mdx, or .mdl by `to`)"},
+            "format": {"type": "string", "enum": ["gltf", "classic", "reforged"], "description": "gltf (.glb), classic or reforged (.mdx, or .mdl by `to`)"},
             "to": {"type": "string", "description": "The file to write"},
             "all_geosets": {"type": "boolean", "description": "gltf: the geosets hidden at the start of Stand too (default false)"},
             "textures": {"type": "boolean", "description": "classic: its textures written beside it as BLP (1024 a side at most; their paths in the model from the map's root folder `to` is in, else their names; an HD layer's team colour, its ORM's alpha, made a team colour layer under it), the textures nothing uses taken out (default true)"},
@@ -204,7 +204,11 @@ fn export(args: &Value) -> Result<Value, String> {
             let (c, notes) = mdx_rs::convert::to_classic(&m)?;
             (save_bytes(&c, &to)?, notes)
         }
-        other => return Err(format!("no format {other:?}: gltf, classic")),
+        "reforged" => {
+            let (r, notes) = mdx_rs::convert::to_reforged(&m)?;
+            (save_bytes(&r, &to)?, notes)
+        }
+        other => return Err(format!("no format {other:?}: gltf, classic, reforged")),
     };
     std::fs::write(&to, &bytes).map_err(|e| format!("{}: {e}", to.display()))?;
     Ok(json!({"written": to.display().to_string(), "bytes": bytes.len(), "left_out": notes}))
