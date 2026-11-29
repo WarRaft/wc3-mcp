@@ -38,6 +38,14 @@ pub fn tools() -> Value {
                 "name": {"type": "string", "description": "The [build]'s name; the first one when left out"},
             }, "required": ["path"]},
         },
+        {
+            "name": "test_map",
+            "description": "World Editor's Test Map for a project: its map built (`name`, else [test] build=, else the default build), copied into the game's folder as Maps\\Test\\WorldEditTestMap.w3x and the game started with it (not waited for): War3.exe -loadfile on Windows, [test] command= elsewhere (on macOS a Porting Kit wrapper's Wine, which the extension's Set Up Test Map writes). It runs the game on the user's computer: use it only when the user asks to test or run the map. Gives what was done, or what's wrong (a build's errors: nothing is run).",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
+                "name": {"type": "string", "description": "The [build] to run; [test] build= or the default when left out"},
+            }, "required": ["path"]},
+        },
     ])
 }
 
@@ -47,6 +55,10 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "project_info" => info(args),
         "project_write" => write(args),
         "project_build" => build(args),
+        "test_map" => {
+            let path = std::path::PathBuf::from(crate::source::arg_str(args, "path").unwrap_or_default());
+            wc3_server::test_map::run(&path, args.get("name").and_then(Value::as_str)).map(|done| json!({"done": done})).map_err(|e| e.join("\n"))
+        }
         _ => return None,
     })
 }

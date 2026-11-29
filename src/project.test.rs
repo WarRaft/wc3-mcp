@@ -84,3 +84,16 @@ fn other_tools_take_the_projects_layers() {
     let e = crate::wtg::call("wtg_list", &json!({"path": dir.join("none.wtg")})).unwrap().unwrap_err();
     assert!(e.contains("none.wtg"), "{e}");
 }
+
+#[test]
+fn test_map_says_what_is_wrong_and_runs_nothing() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-testmap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(call("test_map", &json!({"path": dir})).unwrap().unwrap_err().contains("no wc3.bni"));
+    // A project without the game: no War3.exe to run.
+    std::fs::write(dir.join("wc3.bni"), "[map]\nroot=map\n").unwrap();
+    let e = call("test_map", &json!({"path": dir})).unwrap().unwrap_err();
+    assert!(!e.is_empty(), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
