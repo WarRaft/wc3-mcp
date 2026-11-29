@@ -221,9 +221,16 @@ fn read(a: &MpqArchive, args: &Value) -> Result<Value, String> {
         return Err(format!("{}: no {name} in it", a.path));
     }
     let data = a.read_file(&name).map_err(|e| format!("{name}: {e}"))?;
+    Ok(contents(&name, &data, args))
+}
+
+/// A file's contents for the model: text (UTF-8) from `args.offset`, at
+/// most `args.length` (200,000) bytes; anything else its size and the hex
+/// of up to 4096 bytes.
+pub fn contents(name: &str, data: &[u8], args: &Value) -> Value {
     let offset = (args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize).min(data.len());
     let rest = &data[offset..];
-    match std::str::from_utf8(&data) {
+    match std::str::from_utf8(data) {
         Ok(_) => {
             let want = args
                 .get("length")
@@ -237,12 +244,10 @@ fn read(a: &MpqArchive, args: &Value) -> Result<Value, String> {
             }
             let start = (0..=offset.min(data.len()))
                 .rev()
-                .find(|&i| is_boundary(&data, i))
+                .find(|&i| is_boundary(data, i))
                 .unwrap_or(0);
             let text = String::from_utf8_lossy(&data[start..offset + end]).into_owned();
-            Ok(
-                json!({"name": name, "size": data.len(), "offset": start, "length": text.len(), "more": offset + end < data.len(), "text": text}),
-            )
+            json!({"name": name, "size": data.len(), "offset": start, "length": text.len(), "more": offset + end < data.len(), "text": text})
         }
         Err(_) => {
             let want = args
@@ -260,9 +265,7 @@ fn read(a: &MpqArchive, args: &Value) -> Result<Value, String> {
                         .join(" ")
                 })
                 .collect();
-            Ok(
-                json!({"name": name, "size": data.len(), "binary": true, "offset": offset, "length": bytes.len(), "more": offset + bytes.len() < data.len(), "hex": hex}),
-            )
+            json!({"name": name, "size": data.len(), "binary": true, "offset": offset, "length": bytes.len(), "more": offset + bytes.len() < data.len(), "hex": hex})
         }
     }
 }

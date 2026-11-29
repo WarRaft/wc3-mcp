@@ -326,6 +326,17 @@ a second.
 | `trg_rename`    | renames a trigger; the references to it follow (`$gg_trg_...`, custom script, `.j`, by tokens); refused when another would be named alike |
 | `trg_variable`  | changes or deletes a variable: its uses renamed with it; what would break listed, done only with `confirm` |
 
+### The game's files
+
+Through a project's layers (`game=` and the roots, the last found wins),
+or `game` and `roots`:
+
+| Tool           | What it does |
+|----------------|------|
+| `game_read`    | one file and where it came from (archive, folder, Reforged storage); text as text, else size and hex; with `kind` (`texture`, `model`, `sound`) looked up as the game does: the extension dropped, the kind's tried (`.dds .tga .blp`, `.mdx .mdl`, `.ogg .flac .wav`), the first found |
+| `game_find`    | whether paths are there, where from and the name taken (with `kind`); or with `mask` (`*`, `?`, any case) the names the layers know, paged |
+| `game_missing` | the paths a map names that neither its files nor the game's have: object data models, icons, textures (a doodad's or destructable's model of variations its first, `Name0`), the sounds' files, the script's string literals with a resource's extension; each with where it's named |
+
 ### Projects
 
 A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").

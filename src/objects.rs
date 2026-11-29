@@ -94,6 +94,8 @@ struct World {
     tables: objdata::Tables,
     data: Option<ObjectData>,
     strings: Option<wts_rs::Document>,
+    /// The game's strings (`WESTRING_`s).
+    names: wc3_server::names::Names,
     kind: Kind,
 }
 
@@ -106,7 +108,8 @@ fn world(args: &Value, kind: Kind) -> Result<World, String> {
     tables.load(&game, kind);
     let data = map_data(&game, kind)?;
     let strings = game.read("war3map.wts").map(|(b, _)| wts_rs::parse(&wc3_server::document::decode(b)));
-    Ok(World { tables, data, strings, kind })
+    let names = wc3_server::names::Names::load(&game);
+    Ok(World { tables, data, strings, names, kind })
 }
 
 fn map_data(game: &Game, kind: Kind) -> Result<Option<ObjectData>, String> {
@@ -139,7 +142,7 @@ impl World {
         let meta = &self.tables.meta[&self.kind];
         let field = meta.keys(self.kind, rows.base).field(objdata::name_key(self.kind)).map(|f| f.to_string());
         let row = rows.rows.iter().find(|r| Some(&r.field) == field.as_ref() && r.level <= 1);
-        row.map_or(String::new(), |r| self.text(&r.value))
+        row.map_or(String::new(), |r| wc3_server::names::plain(&self.names.resolve(&self.text(&r.value))))
     }
 
     /// Every object: the game's standard ones, then the map's own.
