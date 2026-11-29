@@ -57,6 +57,19 @@ pub fn tools() -> Value {
             "to_line": {"type": "integer", "minimum": 0, "description": "The line after the last replaced (default from_line: an insertion)"},
             "to": {"type": "string", "description": "Where to write the model (.mdx or .mdl); default `path`"},
         }, "required": ["path", "text"]},
+    }, {
+        "name": "mdx_export",
+        "description": "A model saved for other tools or another game, as WhiteoutFlakes' and Retera's Model Studio's Save As do: `gltf` a glTF 2.0 binary (.glb: its geosets and materials with their textures as PNGs read through the game's files, its skeleton with the attachments named, the skin, every animation sampled 30 times a second; Z up made Y up; the further levels of detail and, unless all_geosets, the geosets hidden at the start of Stand left out, as glTF can't hide them; particles, ribbons, lights, texture animations and geosets' visibility said left out), or `classic` a Reforged model (900 on) as the classic game reads it (800: each layer its diffuse texture, the normal, ORM, emissive, reflections slots dropped; the further levels of detail deleted; the skin made matrix groups, the weights the same each; Reforged's chunks classic hasn't left out). Says what was left out.",
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "The model, as for mdx_info"},
+            "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
+            "game": crate::source::game_schema(),
+            "roots": crate::source::roots_schema(),
+            "project": crate::source::project_schema(),
+            "format": {"type": "string", "enum": ["gltf", "classic"], "description": "gltf (.glb) or classic (.mdx, or .mdl by `to`)"},
+            "to": {"type": "string", "description": "The file to write"},
+            "all_geosets": {"type": "boolean", "description": "gltf: the geosets hidden at the start of Stand too (default false)"},
+        }, "required": ["path", "format", "to"]},
     }])
 }
 
@@ -67,6 +80,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "mdx_text" => Some(text(args)),
         "mdx_edit" => Some(edit(args)),
         "mdx_write" => Some(write(args)),
+        "mdx_export" => Some(export(args)),
         _ => None,
     }
 }
@@ -162,6 +176,30 @@ fn write(args: &Value) -> Result<Value, String> {
     let m = mdx_rs::mdl::parse(whole.as_bytes()).map_err(|e| format!("the MDL: {e} (nothing written)"))?;
     let bytes = save(&m, &to)?;
     Ok(json!({"written": to.display().to_string(), "bytes": bytes, "geosets": m.geosets().len(), "sequences": m.sequences().len(), "bones": m.bones().len()}))
+}
+
+fn export(args: &Value) -> Result<Value, String> {
+    let path = crate::source::arg_str(args, "path")?;
+    let to = std::path::PathBuf::from(crate::source::arg_str(args, "to")?);
+    let m = mdx_rs::parse_file(&read(args)?).map_err(|e| format!("{path}: {e}"))?;
+    let (bytes, notes) = match crate::source::arg_str(args, "format")? {
+        "gltf" => {
+            let (game, _) = crate::source::lookup(args).open();
+            wc3_editor::gltf::export_with(&m, &game, args.get("all_geosets").and_then(Value::as_bool).unwrap_or(false))?
+        }
+        "classic" => {
+            let (c, notes) = mdx_rs::convert::to_classic(&m)?;
+            (save_bytes(&c, &to)?, notes)
+        }
+        other => return Err(format!("no format {other:?}: gltf, classic")),
+    };
+    std::fs::write(&to, &bytes).map_err(|e| format!("{}: {e}", to.display()))?;
+    Ok(json!({"written": to.display().to_string(), "bytes": bytes.len(), "left_out": notes}))
+}
+
+/// `m`'s bytes for `to`: MDL for a .mdl, MDX else.
+fn save_bytes(m: &mdx_rs::Model, to: &std::path::Path) -> Result<Vec<u8>, String> {
+    if to.extension().is_some_and(|e| e.eq_ignore_ascii_case("mdl")) { Ok(mdx_rs::mdl::to_mdl(m)?.into_bytes()) } else { m.to_bytes().map_err(|e| e.to_string()) }
 }
 
 fn read(args: &Value) -> Result<Vec<u8>, String> {

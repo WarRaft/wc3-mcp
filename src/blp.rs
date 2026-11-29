@@ -89,10 +89,10 @@ fn image(args: &Value) -> Result<Value, String> {
         "{name}: {} {}, alpha {} bits, {}x{}; mips {}. Shown: mip {index}, {}x{}.",
         t.version, t.encoding, t.alpha_bits, t.width, t.height, sizes.join(" "), mip.width, mip.height
     );
-    let png = crate::png::encode(mip.width, mip.height, &mip.rgba);
+    let png = wc3_editor::png::encode(mip.width, mip.height, &mip.rgba);
     Ok(json!({"mcp_content": [
         {"type": "text", "text": text},
-        {"type": "image", "data": crate::png::base64(&png), "mimeType": "image/png"},
+        {"type": "image", "data": wc3_editor::png::base64(&png), "mimeType": "image/png"},
     ]}))
 }
 

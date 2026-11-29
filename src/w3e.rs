@@ -307,7 +307,7 @@ fn image(t: &Terrain, args: &Value) -> Result<Value, String> {
     if marks != wc3_editor::picture::Marks::default() {
         wc3_editor::picture::mark(&game, t, &mut p, scale, marks);
     }
-    let png = crate::png::encode(p.width, p.height, &p.rgba);
+    let png = wc3_editor::png::encode(p.width, p.height, &p.rgba);
     let mut text = format!(
         "Terrain, {}x{} points, north up, {scale} pixels per point ({}x{}).",
         t.width, t.height, p.width, p.height
@@ -317,7 +317,7 @@ fn image(t: &Terrain, args: &Value) -> Result<Value, String> {
     }
     Ok(json!({"mcp_content": [
         {"type": "text", "text": text},
-        {"type": "image", "data": crate::png::base64(&png), "mimeType": "image/png"},
+        {"type": "image", "data": wc3_editor::png::base64(&png), "mimeType": "image/png"},
     ]}))
 }
 

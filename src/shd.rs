@@ -67,7 +67,7 @@ fn image(args: &Value) -> Result<Value, String> {
     );
     Ok(json!({"mcp_content": [
         {"type": "text", "text": text},
-        {"type": "image", "data": crate::png::base64(&crate::png::encode(pw, ph, &out)), "mimeType": "image/png"},
+        {"type": "image", "data": wc3_editor::png::base64(&wc3_editor::png::encode(pw, ph, &out)), "mimeType": "image/png"},
     ]}))
 }
 

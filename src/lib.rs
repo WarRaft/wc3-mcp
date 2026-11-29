@@ -27,7 +27,6 @@ mod files;
 mod obj;
 mod objects;
 mod project;
-mod png;
 mod rpc;
 mod slk;
 mod source;

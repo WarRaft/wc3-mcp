@@ -7,7 +7,7 @@ fn a_picture_written_as_blp_and_shown() {
     std::fs::create_dir_all(&dir).unwrap();
     // 8 by 4, its left half see-through.
     let rgba: Vec<u8> = (0..32).flat_map(|i| if i % 8 < 4 { [255, 0, 0, 0] } else { [0, 0, 255, 255] }).collect();
-    std::fs::write(dir.join("a.png"), crate::png::encode(8, 4, &rgba)).unwrap();
+    std::fs::write(dir.join("a.png"), wc3_editor::png::encode(8, 4, &rgba)).unwrap();
     let path = dir.join("a.blp");
     let r = call("blp_write", &json!({"from": dir.join("a.png"), "path": path})).unwrap().unwrap();
     assert_eq!((r["width"].clone(), r["height"].clone(), r["alpha_bits"].clone(), r["mips"].clone()), (json!(8), json!(4), json!(8), json!(4)), "{r}");

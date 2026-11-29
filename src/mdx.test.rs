@@ -191,3 +191,18 @@ fn team_colour_and_normals_through_the_tool() {
     assert!(e.contains("nothing would be left"), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn exported() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-mdx-export-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut m = mdx_rs::parse(&model()).unwrap();
+    m.chunks.retain(|c| !matches!(c, Chunk::Other { .. }));
+    std::fs::write(dir.join("M.mdx"), m.to_bytes().unwrap()).unwrap();
+    let r = call("mdx_export", &json!({"path": dir.join("M.mdx"), "format": "gltf", "to": dir.join("M.glb"), "game": []})).unwrap().unwrap();
+    assert!(r["bytes"].as_u64().unwrap() > 100, "{r}");
+    assert_eq!(&std::fs::read(dir.join("M.glb")).unwrap()[..4], b"glTF");
+    let r = call("mdx_export", &json!({"path": dir.join("M.mdx"), "format": "classic", "to": dir.join("C.mdl")})).unwrap().unwrap();
+    assert!(std::fs::read_to_string(dir.join("C.mdl")).unwrap().contains("FormatVersion 800"), "{r}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

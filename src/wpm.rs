@@ -198,7 +198,7 @@ fn image(m: &Pathing, args: &Value) -> Result<Value, String> {
             });
         }
     }
-    let png = crate::png::encode(pw, ph, &rgba);
+    let png = wc3_editor::png::encode(pw, ph, &rgba);
     let what = match show {
         None => "red: no walking, green: no flying, blue: no building (white: none allowed, black: all)".to_string(),
         Some(bit) => format!("white where \"{}\" is set", flag_names(bit).join("")),
@@ -212,7 +212,7 @@ fn image(m: &Pathing, args: &Value) -> Result<Value, String> {
     );
     Ok(json!({"mcp_content": [
         {"type": "text", "text": text},
-        {"type": "image", "data": crate::png::base64(&png), "mimeType": "image/png"},
+        {"type": "image", "data": wc3_editor::png::base64(&png), "mimeType": "image/png"},
     ]}))
 }
 
