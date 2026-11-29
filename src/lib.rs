@@ -22,6 +22,7 @@ mod mpq;
 mod nav;
 mod txt2;
 mod obj;
+mod objects;
 mod project;
 mod png;
 mod rpc;

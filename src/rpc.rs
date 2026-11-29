@@ -66,6 +66,9 @@ fn initialize(params: &Value) -> Value {
             (war3map.w3a abilities, .w3b, .w3d, .w3h, .w3q, .w3t items, .w3u units): \
             obj_list, obj_get, obj_text, obj_check, and to change them obj_set, obj_new, \
             obj_delete; the game's files (`game`, or the project's) give field names, types and checks; \
+            obj_values gives one object's every field as the game sees it (the game's tables and profiles \
+            with the map's object data over them), obj_find finds objects (the game's and the map's) by name \
+            or a field's value (HP > 1000); \
             TRIGSTR_<n> values show as their text from the map's war3map.wts. String tables \
             (war3map.wts): wts_list, wts_get, wts_resolve, wts_lint, and wts_set to change one. \
             Cameras (war3map.w3c): w3c_list, and w3c_set, w3c_new, w3c_delete; the layout \
@@ -104,6 +107,7 @@ fn call(params: &Value) -> Value {
     let answer = crate::mpq::call(name, &args)
         .or_else(|| crate::casc::call(name, &args))
         .or_else(|| crate::obj::call(name, &args))
+        .or_else(|| crate::objects::call(name, &args))
         .or_else(|| crate::wts::call(name, &args))
         .or_else(|| crate::w3c::call(name, &args))
         .or_else(|| crate::w3e::call(name, &args))
@@ -150,6 +154,7 @@ fn tools() -> Value {
     all.extend(crate::mpq::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::casc::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::obj::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::objects::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wts::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3c::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3e::tools().as_array().cloned().unwrap_or_default());

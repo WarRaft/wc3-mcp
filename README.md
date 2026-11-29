@@ -106,6 +106,8 @@ its `level` and data `column` (`Data A` is 1).
 | `obj_get`    | one object's fields: key as the text writes it (`DataA[3]` with `game`, else `Hbz1[3].A`), id, level, column, the type stored and the value; with `game` the field's name and type |
 | `obj_text`   | the file as the editor's text (BNI), with names and types as comments, paged by lines |
 | `obj_check`  | the problems the game's metadata shows (wrong types, values past World Editor's limits, unknown fields, levels and columns, fields of other objects), each with its object and key; needs `game` |
+| `obj_values` | one object's every field as the game sees it: the game's tables and profiles with the map's object data over them (the object editor's view, `wc3_editor::objdata::rows`): id, name, category, type, level, column, value, and the game's own where the map changes it; a standard object or the map's own; the game and the map from the project's layers, or `game` and `roots` |
+| `obj_find`   | objects, the game's standard ones and the map's own, as the game sees them: by a part of their name, and/or a field's value (`field` its id or key, `op` `=` `!=` `>` `>=` `<` `<=` `contains`, `value`); paged |
 | `obj_set`    | writes one field (by its key, `Cool`, `DataA`, or its id), or removes it (`null`); a number takes the field's type (integer, real, unreal) from the metadata |
 | `obj_new`    | adds a custom object: its id and the standard object it starts from |
 | `obj_delete` | removes an object |
