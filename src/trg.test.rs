@@ -91,6 +91,17 @@ fn extract_list_read_check_jass() {
 
     let j = run("trg_jass", json!({"file": out.join("000_Init/001_Run it.trg"), "game": game})).unwrap();
     assert!(j.as_str().unwrap().contains("function Trig_Run_it_Actions"), "{j}");
+    // In Lua and AngelScript, over the game's scripts.
+    let file = out.join("000_Init/001_Run it.trg");
+    assert!(run("trg_jass", json!({"file": file, "game": game, "language": "lua"})).unwrap_err().contains("common.j"));
+    let scripts = std::path::PathBuf::from(game[0].as_str().unwrap()).join("Scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    std::fs::write(scripts.join("common.j"), "type agent extends handle\ntype event extends agent\ntype trigger extends agent\nnative CreateTrigger takes nothing returns trigger\nnative TriggerExecute takes trigger whichTrigger returns nothing\nnative TriggerAddAction takes trigger whichTrigger, code actionFunc returns triggeraction\ntype triggeraction extends handle\n").unwrap();
+    std::fs::write(scripts.join("Blizzard.j"), "function DoNothing takes nothing returns nothing\nendfunction\n").unwrap();
+    let lua = run("trg_jass", json!({"file": file, "game": game, "language": "lua"})).unwrap();
+    assert!(lua.as_str().unwrap().contains("function Trig_Run_it_Actions()"), "{lua}");
+    let angel = run("trg_jass", json!({"file": file, "game": game, "language": "angelscript"})).unwrap();
+    assert!(angel.as_str().unwrap().contains("void Trig_Run_it_Actions()"), "{angel}");
 }
 
 #[test]

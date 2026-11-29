@@ -319,7 +319,7 @@ a second.
 | `trg_list`      | a project's triggers (file, category, name, its `gg_trg_`, flags, counts, problems) and variables |
 | `trg_read`      | a trigger as the editor shows it: each line its phrase, its line in the file and its call; blocks indented; the problems |
 | `trg_check`     | the problems: text, functions against `TriggerData.txt`, undeclared or unseen variables, `$gg_trg_` references no trigger has or that mean two, two triggers named alike in the script |
-| `trg_jass`      | the JASS a file is built into |
+| `trg_jass`      | the JASS a file is built into; with `language` `lua` or `angelscript`, built on into Lua (Reforged's) or AngelScript (UjAPI's) over the layers' `common.j` and `Blizzard.j` |
 | `trg_functions` | functions by words (`query`, `kind`), or one in full: phrase, parameters' types and defaults, what it returns, hint, a ready line |
 | `trg_types`     | the types, or a type's presets |
 | `trg_write`     | writes a file after checking it, then its problems in the project |

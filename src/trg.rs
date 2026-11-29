@@ -63,8 +63,8 @@ pub fn tools() -> Value {
         },
         {
             "name": "trg_jass",
-            "description": "The JASS a trigger file is built into: World Editor's layout (Trig_<name>_Conditions, Trig_<name>_Actions, InitTrig_<name>), its globals (udg_<name>; a private one udg_<trigger>__<name>), its locals at the top of the actions, loops (ForGroup, ForForce, Enum...) inside the actions.",
-            "inputSchema": {"type": "object", "properties": with(json!({"file": file, "dir": dir})), "required": ["file"]},
+            "description": "The JASS a trigger file is built into: World Editor's layout (Trig_<name>_Conditions, Trig_<name>_Actions, InitTrig_<name>), its globals (udg_<name>; a private one udg_<trigger>__<name>), its locals at the top of the actions, loops (ForGroup, ForForce, Enum...) inside the actions. With `language` lua or angelscript, that JASS as the build makes it in Lua (Reforged's) or AngelScript (UjAPI's), over the game's common.j and Blizzard.j from the layers.",
+            "inputSchema": {"type": "object", "properties": with(json!({"file": file, "dir": dir, "language": {"type": "string", "enum": ["jass", "lua", "angelscript"], "description": "The language (default jass)"}})), "required": ["file"]},
         },
         {
             "name": "trg_functions",
@@ -524,7 +524,19 @@ fn jass(args: &Value) -> Result<String, String> {
     let (me, loaded) = open(args)?;
     let text = loaded.text(&me).expect("opened");
     let names = crate::source::names(args);
-    Ok(wc3_server::triggers::jass(text, &me, &names, &loaded.visible(&me, text)))
+    let jass = wc3_server::triggers::jass(text, &me, &names, &loaded.visible(&me, text));
+    let script = match args.get("language").and_then(Value::as_str).unwrap_or("jass") {
+        "jass" => return Ok(jass),
+        "lua" => wc3_build::jass::Script::Lua,
+        "angelscript" => wc3_build::jass::Script::AngelScript,
+        l => return Err(format!("`language` {l:?}: jass, lua or angelscript")),
+    };
+    let (game, _) = crate::source::lookup(args).open();
+    let read = |name: &str| game.read(&format!("Scripts\\{name}")).or_else(|| game.read(name)).map(|(b, _)| wc3_server::document::decode(b));
+    let (Some(common), Some(blizzard)) = (read("common.j"), read("Blizzard.j")) else {
+        return Err(format!("the game's common.j and Blizzard.j aren't in {}: they're needed to build it", crate::source::layers_named(args)));
+    };
+    Ok(wc3_server::triggers::converted(&jass, script, &common, &blizzard))
 }
 
 // ---------------------------------------------------------------- the editor's words
