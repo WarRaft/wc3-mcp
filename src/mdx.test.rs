@@ -168,3 +168,26 @@ fn imported_through_the_tool() {
     assert!(e.contains("Walk"), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn team_colour_and_normals_through_the_tool() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-mdx-tc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut m = mdx_rs::parse(&model()).unwrap();
+    m.chunks.retain(|c| !matches!(c, Chunk::Other { .. }));
+    let layer = mdx_rs::Layer { filter_mode: 0, shading: 0, texture_id: 0, texture_animation_id: u32::MAX, coord_id: 0, alpha: 1.0, rest: vec![] };
+    m.chunks.insert(3, Chunk::Materials(vec![mdx_rs::Material { priority_plane: 0, flags: 0, shader: None, layers: vec![layer] }]));
+    let file = dir.join("M.mdx");
+    std::fs::write(&file, m.to_bytes().unwrap()).unwrap();
+    let r = call("mdx_edit", &json!({"path": file, "ops": [
+        {"op": "add_team_color", "geoset": 0},
+        {"op": "flip_normals", "faces": true},
+        {"op": "recalculate_normals", "angle": 30},
+    ]})).unwrap().unwrap();
+    assert_eq!(r["done"].as_array().unwrap().len(), 3, "{r}");
+    let info = call("mdx_info", &json!({"path": file})).unwrap().unwrap();
+    assert_eq!(info["materials"].as_array().unwrap().len(), 2);
+    let e = call("mdx_edit", &json!({"path": file, "ops": [{"op": "split_geoset", "geoset": 0, "vertices": "all"}]})).unwrap().unwrap_err();
+    assert!(e.contains("nothing would be left"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
