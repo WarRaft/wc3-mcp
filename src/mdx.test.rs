@@ -143,3 +143,28 @@ fn bones_and_rigging_through_the_tool() {
     assert!(e.contains("Nobody"), "{e}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn imported_through_the_tool() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-mdx-import-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut m = mdx_rs::parse(&model()).unwrap();
+    m.chunks.retain(|c| !matches!(c, Chunk::Other { .. }));
+    // A material for the geoset (the test model has none).
+    let layer = mdx_rs::Layer { filter_mode: 0, shading: 0, texture_id: 0, texture_animation_id: u32::MAX, coord_id: 0, alpha: 1.0, rest: vec![] };
+    m.chunks.insert(3, Chunk::Materials(vec![mdx_rs::Material { priority_plane: 0, flags: 0, shader: None, layers: vec![layer] }]));
+    std::fs::write(dir.join("A.mdx"), m.to_bytes().unwrap()).unwrap();
+    std::fs::write(dir.join("B.mdx"), m.to_bytes().unwrap()).unwrap();
+    call("mdx_edit", &json!({"path": dir.join("A.mdx"), "ops": [{"op": "add_bone", "name": "Root"}, {"op": "rig", "geoset": 0, "vertices": "all", "bones": ["Root"]}]})).unwrap().unwrap();
+    let r = call("mdx_edit", &json!({"path": dir.join("B.mdx"), "ops": [
+        {"op": "import_geoset", "from": dir.join("A.mdx"), "geoset": 0, "bones": "add_missing"},
+        {"op": "import_sequence", "from": dir.join("A.mdx"), "sequence": "stand", "name": "Stand 2"},
+    ]})).unwrap().unwrap();
+    assert_eq!(r["done"].as_array().unwrap().len(), 2, "{r}");
+    let info = call("mdx_info", &json!({"path": dir.join("B.mdx")})).unwrap().unwrap();
+    assert_eq!(info["geosets"].as_array().unwrap().len(), 2);
+    assert_eq!(info["sequences"][1]["name"], "Stand 2");
+    let e = call("mdx_edit", &json!({"path": dir.join("B.mdx"), "ops": [{"op": "import_sequence", "from": dir.join("A.mdx"), "sequence": "Walk"}]})).unwrap().unwrap_err();
+    assert!(e.contains("Walk"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

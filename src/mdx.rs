@@ -33,7 +33,7 @@ pub fn tools() -> Value {
         }, "required": ["path"]},
     }, {
         "name": "mdx_edit",
-        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}; the skeleton: add_bone {name, parent, pivot: [x, y, z]} (the next object id; a bone with no keys yet), set_parent {node, parent} (none: at the top; no loops), set_pivot {node, pivot}, rig {geoset, vertices: \"all\" | [indices] | {min: [x, y, z], max: [x, y, z]} | {of: a bone's name}, bones: [names] or [{name, weight}]} (the vertices go with those bones, bones or helpers: their matrix group found or added, the groups no vertex has any longer taken out; a Reforged model's skin too, 4 bones at most, the weights shared out of 255). Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
+        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}; the skeleton: add_bone {name, parent, pivot: [x, y, z]} (the next object id; a bone with no keys yet), set_parent {node, parent} (none: at the top; no loops), set_pivot {node, pivot}, rig {geoset, vertices: \"all\" | [indices] | {min: [x, y, z], max: [x, y, z]} | {of: a bone's name}, bones: [names] or [{name, weight}]} (the vertices go with those bones, bones or helpers: their matrix group found or added, the groups no vertex has any longer taken out; a Reforged model's skin too, 4 bones at most, the weights shared out of 255); from another model of the same version (`from`: a path as `path` is, in `from_archive` or the game's files), as Retera's ImportPanel: import_geoset {from, geoset, bones: \"by_name\" (default) | \"add_missing\" (the bones it hasn't added, without keys, under their parents) | {to: a bone} (every vertex to it)} (a new material, its textures found by path or added; its visibility not imported), import_sequence {from, sequence (index or name), name, start} (the animation after this model's last, or at start; the keys of the nodes of the same names moved there, keys at its ends added where it had none; the nodes this model hasn't said). Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "The model, as for mdx_info"},
             "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
@@ -193,8 +193,24 @@ fn numbers(o: &Value, key: &str) -> Result<Option<Vec<f32>>, String> {
     }
 }
 
-/// An operation of `ops`, from its JSON.
-fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
+/// The other model of an import: `from` (and `from_archive`), read as
+/// `path` is, through the same game and roots.
+fn other(args: &Value, o: &Value) -> Result<Box<mdx_rs::Model>, String> {
+    let from = string(o, "from")?.ok_or("`from` is needed: the model to import from")?;
+    let mut a = args.clone();
+    a["path"] = json!(from);
+    match string(o, "from_archive")? {
+        Some(x) => a["archive"] = json!(x),
+        None => {
+            a.as_object_mut().expect("object").remove("archive");
+        }
+    }
+    mdx_rs::parse_file(&read(&a)?).map(Box::new).map_err(|e| format!("{from}: {e}"))
+}
+
+/// An operation of `ops`, from its JSON (`args`: the call's, for an
+/// import's other model).
+fn op(o: &Value, args: &Value) -> Result<mdx_rs::edit::Op, String> {
     use mdx_rs::edit::{FILTER_MODES, Op};
     let f32_of = |k: &str| number(o, k).map(|n| n.map(|n| n as f32));
     Ok(match o.get("op").and_then(Value::as_str).ok_or("each operation needs `op`")? {
@@ -226,6 +242,24 @@ fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
         "set_parent" => Op::SetParent { node: string(o, "node")?.ok_or("`node` is needed")?, parent: string(o, "parent")? },
         "set_pivot" => Op::SetPivot { node: string(o, "node")?.ok_or("`node` is needed")?, pivot: point(o, "pivot")?.ok_or("`pivot` is needed")? },
         "rig" => Op::Rig { geoset: need(o, "geoset")?, vertices: vertices(o)?, bones: rig_bones(o)? },
+        "import_geoset" => {
+            let bones = match o.get("bones") {
+                None | Some(Value::Null) => mdx_rs::edit::BoneMatch::ByName { add_missing: false },
+                Some(Value::String(s)) if s == "by_name" => mdx_rs::edit::BoneMatch::ByName { add_missing: false },
+                Some(Value::String(s)) if s == "add_missing" => mdx_rs::edit::BoneMatch::ByName { add_missing: true },
+                Some(v @ Value::Object(_)) => mdx_rs::edit::BoneMatch::To(string(v, "to")?.ok_or("`bones`: \"by_name\", \"add_missing\" or {\"to\": a bone}")?),
+                Some(_) => return Err("`bones`: \"by_name\", \"add_missing\" or {\"to\": a bone}".into()),
+            };
+            Op::ImportGeoset { from: other(args, o)?, geoset: need(o, "geoset")?, bones }
+        }
+        "import_sequence" => {
+            let from = other(args, o)?;
+            let sequence = match o.get("sequence") {
+                Some(Value::String(name)) => from.sequences().iter().position(|s| s.name.text().eq_ignore_ascii_case(name)).ok_or(format!("the other model has no animation {name:?}"))?,
+                _ => need(o, "sequence")?,
+            };
+            Op::ImportSequence { from, sequence, name: string(o, "name")?, start: index(o, "start")? }
+        }
         "delete_track" => Op::DeleteTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)? },
         "scale" => Op::Scale { factor: f32_of("factor")?.ok_or("`factor` is needed")? },
         "translate" => {
@@ -236,7 +270,7 @@ fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
             }
             Op::Translate { by: v }
         }
-        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents, set_key, delete_key, set_track, delete_track, add_bone, set_parent, set_pivot, rig")),
+        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents, set_key, delete_key, set_track, delete_track, add_bone, set_parent, set_pivot, rig, import_geoset, import_sequence")),
     })
 }
 
@@ -247,7 +281,7 @@ fn edit(args: &Value) -> Result<Value, String> {
     let mut m = mdx_rs::parse_file(&read(args)?).map_err(|e| format!("{path}: {e}"))?;
     let mut said = Vec::new();
     for (i, o) in ops.iter().enumerate() {
-        let op = op(o).map_err(|e| format!("operation {i}: {e}"))?;
+        let op = op(o, args).map_err(|e| format!("operation {i}: {e}"))?;
         said.push(mdx_rs::edit::apply(&mut m, &op).map_err(|e| format!("operation {i}: {e} (nothing written)"))?);
     }
     let bytes = save(&m, &to)?;
