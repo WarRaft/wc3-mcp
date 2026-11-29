@@ -84,7 +84,7 @@ pub fn tools() -> Value {
             "description": "Lays one of the World Editor's terrain brushes on a war3map.w3e on disk, as the editor's palette does (the same code): a circle `size` cells (128 units) across around the point x, y (the game's units). Tools: raise, lower (most in the middle, `strength` layers), plateau (to the height at the point), smooth (toward the neighbours' average, `strength` 0-1), texture (the ground tile `texture`, added to the terrain's list if it isn't there), cliff_up, cliff_down (the cliff layer one up or down from the point's, in cliff texture `cliff`), water, dry. `steps` lays it that many times.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The war3map.w3e on disk"},
-                "tool": {"type": "string", "enum": ["raise", "lower", "plateau", "smooth", "texture", "cliff_up", "cliff_down", "water", "dry", "noise"]},
+                "tool": {"type": "string", "enum": ["raise", "lower", "plateau", "smooth", "texture", "cliff_up", "cliff_down", "water", "dry", "noise", "ripple"]},
                 "x": {"type": "number"}, "y": {"type": "number"},
                 "size": {"type": "number", "minimum": 1, "description": "Across, in cells (default 4)"},
                 "strength": {"type": "number", "minimum": 0, "description": "Layers a step (raise, lower), or 0-1 (smooth); default 0.25"},
@@ -190,6 +190,7 @@ fn brush(args: &Value) -> Result<Value, String> {
         "water" => Tool::Water,
         "dry" => Tool::Dry,
         "noise" => Tool::Noise,
+        "ripple" => Tool::Ripple,
         other => return Err(format!("no tool {other}")),
     };
     let number = |k: &str| args.get(k).and_then(Value::as_f64).map(|v| v as f32);
