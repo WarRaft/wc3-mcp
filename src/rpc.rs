@@ -81,7 +81,7 @@ fn initialize(params: &Value) -> Value {
             Map info (war3map.w3i: name, description, players, forces, tech tree, random tables): \
             w3i_text gives it as text, w3i_write writes that text back after checking it. \
             Regions (war3map.w3r): w3r_list, and w3r_set, w3r_new, w3r_delete; a region by name or index. \
-            Sounds (war3map.w3s): w3s_list, and w3s_set, w3s_new, w3s_delete; a sound by its variable or index. \
+            AI editor's files (.wai, war3map.wai): wai_text as text, wai_write back. Sounds (war3map.w3s): w3s_list, and w3s_set, w3s_new, w3s_delete; a sound by its variable or index. \
             Pathing (war3map.wpm): wpm_info, wpm_image for a picture (PNG), wpm_cells for a region, wpm_set to change one. \
             Imported files (war3map.imp): imp_list, imp_text, imp_write. Minimap icons (war3map.mmp): \
             mmp_list, mmp_text, mmp_write. Custom script (war3map.wct): wct_text, wct_write. \
@@ -114,6 +114,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::files::call(name, &args))
         .or_else(|| crate::blp::call(name, &args))
         .or_else(|| crate::fdf::call(name, &args))
+        .or_else(|| crate::wai::call(name, &args))
         .or_else(|| crate::wts::call(name, &args))
         .or_else(|| crate::w3c::call(name, &args))
         .or_else(|| crate::w3e::call(name, &args))
@@ -164,6 +165,7 @@ fn tools() -> Value {
     all.extend(crate::files::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::blp::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::fdf::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::wai::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wts::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3c::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3e::tools().as_array().cloned().unwrap_or_default());

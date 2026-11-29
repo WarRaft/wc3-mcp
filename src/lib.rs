@@ -36,6 +36,7 @@ mod w3e;
 mod w3i;
 mod w3r;
 mod w3s;
+mod wai;
 mod wpm;
 mod wts;
 
