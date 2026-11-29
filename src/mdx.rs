@@ -33,7 +33,7 @@ pub fn tools() -> Value {
         }, "required": ["path"]},
     }, {
         "name": "mdx_edit",
-        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
+        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all); the animation keys of a node (bone, helper ... by its name), `track` translation, rotation or scaling: set_key {node, track, frame, value, in_tan, out_tan} (a key set or added in frame order; the track made, linear, when the node hasn't one; value [x, y, z], a rotation's [x, y, z] Euler degrees or [x, y, z, w] a quaternion; Hermite and Bezier keys without tangents get the value's), delete_key {node, track, frame}, set_track {node, track, interpolation (DontInterp, Linear, Hermite, Bezier or 0-3), global_sequence (-1 none)}, delete_track {node, track}. Frames are the model's (an animation's interval, mdx_info). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "The model, as for mdx_info"},
             "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
@@ -136,6 +136,27 @@ fn string(o: &Value, key: &str) -> Result<Option<String>, String> {
     }
 }
 
+fn track(o: &Value) -> Result<mdx_rs::edit::TrackKind, String> {
+    let t = string(o, "track")?.ok_or("`track` is needed: translation, rotation or scaling")?;
+    mdx_rs::edit::TrackKind::from_name(&t).ok_or(format!("track {t:?}: translation, rotation or scaling"))
+}
+
+fn frame(o: &Value) -> Result<i32, String> {
+    let n = number(o, "frame")?.ok_or("`frame` is needed")?;
+    if n.fract() != 0.0 || n.abs() > i32::MAX as f64 {
+        return Err(format!("`frame`: {n} isn't a whole number"));
+    }
+    Ok(n as i32)
+}
+
+fn numbers(o: &Value, key: &str) -> Result<Option<Vec<f32>>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Array(a)) => a.iter().map(|v| v.as_f64().map(|n| n as f32).ok_or(format!("`{key}`: numbers"))).collect::<Result<Vec<_>, _>>().map(Some),
+        Some(_) => Err(format!("`{key}`: a list of numbers")),
+    }
+}
+
 /// An operation of `ops`, from its JSON.
 fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
     use mdx_rs::edit::{FILTER_MODES, Op};
@@ -156,6 +177,16 @@ fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
         "rename_node" => Op::RenameNode { name: string(o, "name")?.ok_or("`name` is needed")?, to: string(o, "to")?.ok_or("`to` is needed")? },
         "delete_geoset" => Op::DeleteGeoset { index: need(o, "index")? },
         "recalculate_extents" => Op::RecalculateExtents,
+        "set_key" => Op::SetKey { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, frame: frame(o)?, value: numbers(o, "value")?.ok_or("`value` is needed")?, in_tan: numbers(o, "in_tan")?, out_tan: numbers(o, "out_tan")? },
+        "delete_key" => Op::DeleteKey { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, frame: frame(o)? },
+        "set_track" => {
+            let interpolation = match o.get("interpolation") {
+                Some(Value::String(s)) => Some(mdx_rs::edit::INTERPOLATIONS.iter().position(|m| m.eq_ignore_ascii_case(s)).ok_or(format!("interpolation {s:?}: {}", mdx_rs::edit::INTERPOLATIONS.join(", ")))? as u32),
+                _ => index(o, "interpolation")?,
+            };
+            Op::SetTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)?, interpolation, global_sequence: number(o, "global_sequence")?.map(|n| n as i32) }
+        }
+        "delete_track" => Op::DeleteTrack { node: string(o, "node")?.ok_or("`node` is needed")?, track: track(o)? },
         "scale" => Op::Scale { factor: f32_of("factor")?.ok_or("`factor` is needed")? },
         "translate" => {
             let by = o.get("by").and_then(Value::as_array).filter(|a| a.len() == 3).ok_or("`by`: [x, y, z]")?;
@@ -165,7 +196,7 @@ fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
             }
             Op::Translate { by: v }
         }
-        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents")),
+        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents, set_key, delete_key, set_track, delete_track")),
     })
 }
 

@@ -98,3 +98,22 @@ fn edited_and_written_back() {
     assert!(!dir.join("Bad.mdx").exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn keys_through_the_tool() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-mdx-keys-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("M.mdl");
+    std::fs::write(&file, "Version {\n\tFormatVersion 800,\n}\nModel \"M\" {\n\tBlendTime 150,\n}\nBone \"Root\" {\n\tObjectId 0,\n}\nPivotPoints 1 {\n\t{ 0, 0, 0 },\n}\n").unwrap();
+    let r = call("mdx_edit", &json!({"path": file, "ops": [
+        {"op": "set_key", "node": "Root", "track": "rotation", "frame": 0, "value": [0, 0, 0]},
+        {"op": "set_key", "node": "Root", "track": "rotation", "frame": 1000, "value": [0, 0, 180]},
+        {"op": "set_track", "node": "Root", "track": "rotation", "interpolation": "Hermite"},
+    ]})).unwrap().unwrap();
+    assert_eq!(r["done"].as_array().unwrap().len(), 3, "{r}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("Rotation 2 {") && text.contains("Hermite,") && text.contains("1000: { -0, 0, 1, ") && text.contains("InTan { 0, 0, 0, 1 }"), "{text}");
+    let e = call("mdx_edit", &json!({"path": file, "ops": [{"op": "set_key", "node": "Root", "track": "spin", "frame": 0, "value": [0, 0, 0]}]})).unwrap().unwrap_err();
+    assert!(e.contains("translation, rotation or scaling"), "{e}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
