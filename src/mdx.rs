@@ -69,6 +69,7 @@ pub fn tools() -> Value {
             "format": {"type": "string", "enum": ["gltf", "classic"], "description": "gltf (.glb) or classic (.mdx, or .mdl by `to`)"},
             "to": {"type": "string", "description": "The file to write"},
             "all_geosets": {"type": "boolean", "description": "gltf: the geosets hidden at the start of Stand too (default false)"},
+            "textures": {"type": "boolean", "description": "classic: its textures written beside it as BLP (1024 a side at most; their paths in the model from the map's root folder `to` is in, else their names; an HD layer's team colour, its ORM's alpha, made a team colour layer under it), the textures nothing uses taken out (default true)"},
         }, "required": ["path", "format", "to"]},
     }])
 }
@@ -186,6 +187,18 @@ fn export(args: &Value) -> Result<Value, String> {
         "gltf" => {
             let (game, _) = crate::source::lookup(args).open();
             wc3_editor::gltf::export_with(&m, &game, args.get("all_geosets").and_then(Value::as_bool).unwrap_or(false))?
+        }
+        "classic" if args.get("textures").and_then(Value::as_bool).unwrap_or(true) => {
+            // Its textures as BLP beside it, their paths from the map's root folder it's in.
+            let (game, _) = crate::source::lookup(args).open();
+            let c = wc3_editor::classic::export(&m, &game, &wc3_editor::classic::folder_in_map(&to))?;
+            let dir = to.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+            for (path, b) in &c.textures {
+                let name = path.rsplit('\\').next().unwrap_or(path);
+                std::fs::write(dir.join(name), b).map_err(|e| format!("{name}: {e}"))?;
+            }
+            let model = if to.extension().is_some_and(|e| e.eq_ignore_ascii_case("mdl")) { mdx_rs::mdl::to_mdl(&mdx_rs::parse(&c.model).map_err(|e| e.to_string())?)?.into_bytes() } else { c.model };
+            (model, c.notes)
         }
         "classic" => {
             let (c, notes) = mdx_rs::convert::to_classic(&m)?;
