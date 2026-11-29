@@ -94,7 +94,7 @@ fn references_by_meaning() {
 }
 
 #[test]
-fn members_by_name() {
+fn members_by_their_struct() {
     let dir = temp("members");
     write(&dir.join("proj/wc3.bni"), "[project]\n[code]\nsources=.\n[jass]\ndialect=vjass\n");
     write(
@@ -102,11 +102,14 @@ fn members_by_name() {
         "struct A\n    integer x\nendstruct\nstruct B\n    integer x\nendstruct\nfunction F takes A a returns integer\n    return a.x\nendfunction\n",
     );
     let proj = dir.join("proj");
-    // Members are matched by name, as the editor matches them: both
-    // structs' `x`, and the use, with a note saying so.
-    let r = run("code_references", json!({"path": proj, "name": "x"})).unwrap();
-    assert_eq!(lines(&r["places"]), [("s.j".into(), 2), ("s.j".into(), 5), ("s.j".into(), 8)], "{r}");
-    assert!(r["note"].as_str().is_some_and(|n| n.contains("declared 2 times")), "{r}");
+    // Two structs' `x` are two members (what each use is of told by its
+    // type): which is meant, asked for; A's has its use, B's none.
+    let e = run("code_references", json!({"path": proj, "name": "x"})).unwrap_err();
+    assert!(e.contains("names 2 symbols") && e.contains("in A") && e.contains("in B"), "{e}");
+    let r = run("code_references", json!({"path": proj, "name": "x", "file": "s.j", "line": 2})).unwrap();
+    assert_eq!(lines(&r["places"]), [("s.j".into(), 2), ("s.j".into(), 8)], "{r}");
+    let r = run("code_references", json!({"path": proj, "name": "x", "file": "s.j", "line": 5})).unwrap();
+    assert_eq!(lines(&r["places"]), [("s.j".into(), 5)], "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

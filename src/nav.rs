@@ -255,9 +255,9 @@ fn references(args: &Value) -> Result<Value, String> {
         .collect();
     let files: Vec<Value> = files.into_iter().map(|(f, n)| json!({"file": f, "count": n})).collect();
     let mut out = json!({"name": o.name, "total": total, "declarations": declarations, "files": files, "places": places});
-    // Declared more than once, one symbol all the same (struct members
-    // are matched by their name, as the editor matches them: what a
-    // value's struct is isn't known): the uses of them all.
+    // Declared more than once, one symbol all the same (members of the
+    // same struct, or of one a use's type isn't told for): the uses of
+    // them all.
     if declarations > 1 {
         out["note"] = json!(format!("`{}` is declared {declarations} times and matched by its name: these are the uses of every one", o.name));
     }
