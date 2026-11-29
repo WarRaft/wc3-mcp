@@ -113,6 +113,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::objects::call(name, &args))
         .or_else(|| crate::files::call(name, &args))
         .or_else(|| crate::blp::call(name, &args))
+        .or_else(|| crate::fdf::call(name, &args))
         .or_else(|| crate::wts::call(name, &args))
         .or_else(|| crate::w3c::call(name, &args))
         .or_else(|| crate::w3e::call(name, &args))
@@ -162,6 +163,7 @@ fn tools() -> Value {
     all.extend(crate::objects::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::files::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::blp::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::fdf::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wts::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3c::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3e::tools().as_array().cloned().unwrap_or_default());

@@ -22,6 +22,7 @@ mod w3o;
 mod mpq;
 mod nav;
 mod txt2;
+mod fdf;
 mod files;
 mod obj;
 mod objects;

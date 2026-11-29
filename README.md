@@ -344,6 +344,12 @@ or `game` and `roots`:
 | `blp_image` | a texture as a PNG picture and what it is (BLP1/BLP2 JPEG, palette, DXT; DDS; TGA; `war3map.shd`): version, encoding, alpha bits, its mips; from disk, inside a map, or through the layers as the game finds a texture (`.dds .tga .blp`); a mip of up to 1024 a side unless `mip` |
 | `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs, libjpeg-turbo): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
 
+### Frame files
+
+| Tool         | What it does |
+|--------------|------|
+| `fdf_frames` | a frame file's frames as a tree (kind, type, name, what it inherits, `WITHCHILDREN`, line), from disk or a map; or with `name` a frame in every `.fdf` the layers have (the game's and the map's): its file, line, type, inheritance and text. Problems are `code_check`'s |
+
 ### Projects
 
 A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
