@@ -428,6 +428,7 @@ fn natives(args: &Value) -> Result<Value, String> {
             continue;
         }
         let program = jass_rs::parse(&doc.text).map_err(|e| format!("{}: line {}: {}", path.display(), e.line, e.message))?;
+        let lines: Vec<&str> = parser_rs::lines::lines(&doc.text).collect();
         let mut add = |name: &str, kind: &'static str, line: usize, declaration: String| {
             items.push(Item {
                 name: name.to_string(),
@@ -435,7 +436,7 @@ fn natives(args: &Value) -> Result<Value, String> {
                 script,
                 line,
                 declaration,
-                comment: Some(jass_rs::names::comment_of(&doc.text, line))
+                comment: Some(jass_rs::names::comment_in(&lines, line))
                     .filter(|c| !c.is_empty())
                     .or_else(|| base.as_ref().and_then(|b| b.get(name)).filter(|d| !d.is_empty()).map(|d| d.markdown()))
                     .unwrap_or_default(),

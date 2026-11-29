@@ -180,9 +180,12 @@ fn namespaced(o: &Occurrence) -> String {
     if o.declaration && !o.namespace.is_empty() { format!(", in {}", o.namespace) } else { String::new() }
 }
 
+/// Each file's lines, found once for all the places in it.
+type Lines<'a> = std::collections::HashMap<&'a str, wc3_server::document::LineIndex>;
+
 /// One place, as the tools give it.
-fn place(ws: &Workspace, root: &Path, (id, doc, o): Found) -> Value {
-    let code = parser_rs::lines::lines(&doc.text).nth(o.line - 1).unwrap_or("").trim();
+fn place<'a>(ws: &Workspace, root: &Path, (id, doc, o): Found<'a>, lines: &mut Lines<'a>) -> Value {
+    let code = lines.entry(id).or_insert_with(|| wc3_server::document::LineIndex::new(&doc.text)).line(&doc.text, o.line.saturating_sub(1)).trim();
     let mut v = json!({"file": relative(root, id), "line": o.line, "col": o.col, "end_col": o.end_col, "kind": o.kind.as_str(), "code": code});
     if o.declaration && !o.namespace.is_empty() {
         v["namespace"] = json!(o.namespace);
@@ -200,11 +203,12 @@ fn definition(args: &Value) -> Result<Value, String> {
     let (ws, root) = workspace(args)?;
     let (id, o) = target(&ws, &root, args)?;
     ws.note_context(id);
+    let mut lines = Lines::new();
     let decls: Vec<Value> = wc3_server::index::matches(&ws, id, o)
         .into_iter()
         .filter(|m| m.2.declaration)
         .map(|m| {
-            let mut v = place(&ws, &root, m);
+            let mut v = place(&ws, &root, m, &mut lines);
             // The comment above it: `//` lines (Lua writes `--`).
             if m.1.language != Language::Lua {
                 let comment = jass_rs::names::comment_of(&m.1.text, m.2.line);
@@ -241,12 +245,13 @@ fn references(args: &Value) -> Result<Value, String> {
     }
     let declarations = found.iter().filter(|m| m.2.declaration).count();
     let total = found.len();
+    let mut lines = Lines::new();
     let places: Vec<Value> = found
         .into_iter()
         .skip(offset)
         .take(limit)
         .map(|m| {
-            let mut v = place(&ws, &root, m);
+            let mut v = place(&ws, &root, m, &mut lines);
             if m.2.declaration {
                 v["declaration"] = json!(true);
             }
@@ -300,8 +305,9 @@ fn symbols(args: &Value) -> Result<Value, String> {
     // A name declared again in one place (overloads) is one.
     found.dedup_by(|a, b| a.0 == b.0 && a.2.line == b.2.line && a.2.col == b.2.col);
     let total = found.len();
+    let mut lines = Lines::new();
     let items: Vec<Value> = found.into_iter().skip(offset).take(limit).map(|m| {
-        let mut v = place(&ws, &root, m);
+        let mut v = place(&ws, &root, m, &mut lines);
         v["name"] = json!(m.2.name);
         v
     }).collect();
