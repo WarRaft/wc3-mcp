@@ -30,6 +30,17 @@ pub fn tools() -> Value {
             }, "required": ["path"]},
         },
         {
+            "name": "code_format",
+            "description": "Formats a code file as the editor does (JASS and vJASS in the project's dialect, Zinc, AngelScript): every line moved left or right to its level, never a line added, removed or joined, so every line number still means the same line. Written back unless `dry_run`; the lines changed, with their new text when `dry_run`.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The file: .j .ai .zn .as (its project, the nearest wc3.bni above it, gives the dialect)"},
+                "indent": {"type": "string", "description": "One level: spaces or tabs (default four spaces)"},
+                "from_line": {"type": "integer", "minimum": 1, "description": "The first line to format (default 1)"},
+                "to_line": {"type": "integer", "minimum": 1, "description": "The last (default the end)"},
+                "dry_run": {"type": "boolean", "description": "Show the lines, write nothing"},
+            }, "required": ["path"]},
+        },
+        {
             "name": "jass_rename",
             "description": "Renames a name of a project's code everywhere it means that symbol, as the editor's rename does: a function, global, local, parameter, type, struct, method, field, library, scope ... in every file of the project (JASS, vJASS, Zinc, Lua, AngelScript; the custom script inside a map too), shadowing and scopes respected. Refused, with why and nothing written, when it can't be done safely: a native or something of the game's scripts, a name declared nowhere in the project, a member declared in several structs, a new name that isn't a name or is already declared there, a map that can't be written. Give the current name; when several declarations have it (two functions' locals), `file` and `line` pick one. `dry_run` shows the edits without writing. Lines and columns from 1.",
             "inputSchema": {"type": "object", "properties": {
@@ -76,6 +87,7 @@ pub fn tools() -> Value {
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "code_check" => check(args),
+        "code_format" => format(args),
         "jass_natives" => natives(args),
         "jass_build" => build(args),
         "jass_rename" => rename(args),
@@ -167,6 +179,35 @@ fn check_strict(list: &Value, at: &Path, root: &Path, errors_only: bool, limit: 
     let total = problems.len();
     problems.truncate(limit);
     Ok(json!({"project": root, "files": paths.len(), "strict": true, "names_checked": names_checked, "total": total, "problems": problems}))
+}
+
+fn format(args: &Value) -> Result<Value, String> {
+    use wc3_server::document::{Document, Language};
+    let path = PathBuf::from(arg_str(args, "path")?);
+    let path = std::path::absolute(&path).unwrap_or(path);
+    let language = Language::from_path(&path).filter(|l| matches!(l, Language::Jass | Language::Zinc | Language::AngelScript));
+    let language = language.ok_or(format!("{}: not JASS, Zinc or AngelScript (.j .ai .zn .as)", path.display()))?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8; it would be written back in another encoding", path.display()))?;
+    let project = crate::source::load_project(&path).map(|(p, _, _)| p);
+    let doc = Document { language, version: 1, text, path: Some(path.clone()) };
+    let line = |k: &str, or: usize| args.get(k).and_then(Value::as_u64).map_or(or, |l| l as usize);
+    let lines = line("from_line", 1)..=line("to_line", usize::MAX);
+    let indent = args.get("indent").and_then(Value::as_str).unwrap_or("    ");
+    let edits = wc3_server::format::edits(&doc, project.as_ref(), indent, lines);
+    let out = parser_rs::apply_edits(&doc.text, &edits);
+    let mut changed: Vec<usize> = edits.iter().map(|e| e.span.start_line).collect();
+    changed.dedup();
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    if dry_run {
+        let new: Vec<&str> = parser_rs::lines::lines(&out).collect();
+        let shown: Vec<Value> = changed.iter().take(500).map(|&l| json!({"line": l, "text": new.get(l - 1).copied().unwrap_or("")})).collect();
+        return Ok(json!({"file": path, "changed": changed.len(), "lines": shown}));
+    }
+    if !changed.is_empty() {
+        crate::source::write(&path.to_string_lossy(), out)?;
+    }
+    Ok(json!({"file": path, "changed": changed.len(), "written": !changed.is_empty()}))
 }
 
 /// The project's workspace, loaded as the editor loads it, and its root.

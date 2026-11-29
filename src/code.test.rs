@@ -215,3 +215,20 @@ fn check_files_as_one_strict_script() {
     assert!(p.iter().any(|p| p["rule"] == "call-before-declaration" && p["file"] == "b.j" && p["line"] == 2 && p["level"] == "error" && p["message"].as_str().unwrap().contains("(a.j:1)")), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_file_formatted() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-format-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.j");
+    std::fs::write(&file, "function F takes nothing returns nothing\ncall X()\n        call Y()\nendfunction\n").unwrap();
+    let r = call("code_format", &json!({"path": file, "dry_run": true})).unwrap().unwrap();
+    assert_eq!((r["changed"].clone(), r["lines"][0].clone()), (json!(2), json!({"line": 2, "text": "    call X()"})), "{r}");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\ncall X()"));
+    let r = call("code_format", &json!({"path": file, "indent": "\t"})).unwrap().unwrap();
+    assert_eq!(r["written"], true, "{r}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "function F takes nothing returns nothing\n\tcall X()\n\tcall Y()\nendfunction\n");
+    assert!(call("code_format", &json!({"path": dir.join("a.txt")})).unwrap().unwrap_err().contains("not JASS"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
