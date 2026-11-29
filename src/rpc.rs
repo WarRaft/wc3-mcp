@@ -71,6 +71,7 @@ fn initialize(params: &Value) -> Value {
             or a field's value (HP > 1000); \
             the game's files through a project's layers: game_read one, game_find whether paths are there and \
             where from (or names by a mask), game_missing the paths a map names that nothing has; \
+            textures: blp_image shows a BLP, DDS, TGA as a picture, blp_write makes a BLP of a PNG ...; \
             TRIGSTR_<n> values show as their text from the map's war3map.wts. String tables \
             (war3map.wts): wts_list, wts_get, wts_resolve, wts_lint, and wts_set to change one. \
             Cameras (war3map.w3c): w3c_list, and w3c_set, w3c_new, w3c_delete; the layout \
@@ -111,6 +112,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::obj::call(name, &args))
         .or_else(|| crate::objects::call(name, &args))
         .or_else(|| crate::files::call(name, &args))
+        .or_else(|| crate::blp::call(name, &args))
         .or_else(|| crate::wts::call(name, &args))
         .or_else(|| crate::w3c::call(name, &args))
         .or_else(|| crate::w3e::call(name, &args))
@@ -159,6 +161,7 @@ fn tools() -> Value {
     all.extend(crate::obj::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::objects::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::files::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::blp::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wts::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3c::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::w3e::tools().as_array().cloned().unwrap_or_default());

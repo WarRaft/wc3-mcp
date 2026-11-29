@@ -337,6 +337,13 @@ or `game` and `roots`:
 | `game_find`    | whether paths are there, where from and the name taken (with `kind`); or with `mask` (`*`, `?`, any case) the names the layers know, paged |
 | `game_missing` | the paths a map names that neither its files nor the game's have: object data models, icons, textures (a doodad's or destructable's model of variations its first, `Name0`), the sounds' files, the script's string literals with a resource's extension; each with where it's named |
 
+### Textures
+
+| Tool        | What it does |
+|-------------|------|
+| `blp_image` | a texture as a PNG picture and what it is (BLP1/BLP2 JPEG, palette, DXT; DDS; TGA; `war3map.shd`): version, encoding, alpha bits, its mips; from disk, inside a map, or through the layers as the game finds a texture (`.dds .tga .blp`); a mip of up to 1024 a side unless `mip` |
+| `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs, libjpeg-turbo): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
+
 ### Projects
 
 A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
