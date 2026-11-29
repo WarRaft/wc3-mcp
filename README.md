@@ -236,6 +236,7 @@ per step.
 | Tool | What it does |
 |------|------|
 | `wai_text` | a `.wai` (a map's `war3map.wai`) as text: BNI, `[wai]`, then `[condition]` (a test as a trigger's line), `[build]`, `[harvest]`, `[target]`, `[group]`, `[player]`; its functions read with the layers' `UI\TriggerData.txt` and `UI\AIEditorData.txt` |
+| `wai_script` | the AI script (`.ai`) World Editor's AI Editor exports of a `.wai`, made as it makes it (`wai_rs::script`: byte for byte as World Editor 1.26's exports but the date, UTC here); written to `out`, else given |
 | `wai_write` | that text written back as a `.wai` (a new one too), checked first |
 
 ### Map info
