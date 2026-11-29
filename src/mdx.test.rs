@@ -63,3 +63,38 @@ fn a_models_text_form() {
     assert_eq!((part["text"].as_str(), part["lines"].clone()), (Some("\tFormatVersion 800,"), all["lines"].clone()));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn edited_and_written_back() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-mdx-edit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("Cliff.mdx");
+    // (Without the made-up ATCH: MDL writes a real one's fields.)
+    let mut m = mdx_rs::parse(&model()).unwrap();
+    m.chunks.retain(|c| !matches!(c, Chunk::Other { .. }));
+    std::fs::write(&file, m.to_bytes().unwrap()).unwrap();
+    let r = call("mdx_edit", &json!({"path": file, "ops": [
+        {"op": "set_texture", "index": 0, "path": "Textures\\Cliff.blp", "replaceable_id": 0},
+        {"op": "set_sequence", "index": 0, "name": "Stand Alternate", "looping": false},
+    ]}))
+    .unwrap()
+    .unwrap();
+    assert_eq!(r["done"].as_array().unwrap().len(), 2);
+    let info = call("mdx_info", &json!({"path": file})).unwrap().unwrap();
+    assert_eq!(info["sequences"][0]["name"], "Stand Alternate");
+    // One that can't be done: an error, the file as it was.
+    let was = std::fs::read(&file).unwrap();
+    let e = call("mdx_edit", &json!({"path": file, "ops": [{"op": "scale", "factor": 2}, {"op": "delete_geoset", "index": 4}]})).unwrap().unwrap_err();
+    assert!(e.contains("operation 1"), "{e}");
+    assert_eq!(std::fs::read(&file).unwrap(), was);
+    // The MDL's lines: one replaced, written as MDL.
+    let text = call("mdx_text", &json!({"path": file})).unwrap().unwrap();
+    let line = text["text"].as_str().unwrap().lines().position(|l| l.contains("Anim \"Stand Alternate\"")).unwrap();
+    let mdl = dir.join("Cliff.mdl");
+    call("mdx_write", &json!({"path": file, "from_line": line, "to_line": line + 1, "text": "\tAnim \"Walk\" {", "to": mdl})).unwrap().unwrap();
+    assert!(std::fs::read_to_string(&mdl).unwrap().contains("Anim \"Walk\""));
+    let e = call("mdx_write", &json!({"path": file, "text": "Version {\n\tFormatVersion 800,\n}\nModel \"X\" {\n\tNoSuchField 1,\n}\n", "to": dir.join("Bad.mdx")})).unwrap().unwrap_err();
+    assert!(e.contains("line 5"), "{e}");
+    assert!(!dir.join("Bad.mdx").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

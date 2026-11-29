@@ -31,6 +31,32 @@ pub fn tools() -> Value {
             "offset": {"type": "integer", "minimum": 0, "description": "The first line (from 0; default 0)"},
             "limit": {"type": "integer", "minimum": 1, "description": "Lines at most (default 2000)"},
         }, "required": ["path"]},
+    }, {
+        "name": "mdx_edit",
+        "description": "Edits a model as Retera's Model Studio does, one operation after another, each checked (one that can't be done stops it, nothing written); what refers to what's changed is kept right (a geoset deleted: its geoset animations, the bones' geosets after it; an animation deleted: the geosets' extents of it). Operations (`op` and its fields, the others left as they are): set_model {name, blend_time}; set_texture {index, path, replaceable_id, wrap_width, wrap_height}; set_material {index, priority_plane}; set_layer {material, layer, filter_mode (0-6 or None, Transparent, Blend, Additive, AddAlpha, Modulate, Modulate2x), texture, alpha, unshaded, two_sided}; set_sequence {index, name, start, end, move_speed, rarity, looping}; delete_sequence {index}; rename_node {name, to} (a bone, helper, emitter, light, ribbon); delete_geoset {index}; scale {factor} (vertices, pivots, extents, translation keys); translate {by: [x, y, z]}; recalculate_extents {} (each geoset's box of its vertices, the model's and its animations' of them all). Indices as mdx_info gives them, from 0. Written to `to`, else back to `path` (a file on disk); as MDL when the file is .mdl, else MDX. A model in an archive or the game's files needs `to` (then mpq_add puts it in a map). For what these don't cover, mdx_write takes MDL text.",
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "The model, as for mdx_info"},
+            "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from"},
+            "game": crate::source::game_schema(),
+            "roots": crate::source::roots_schema(),
+            "project": crate::source::project_schema(),
+            "ops": {"type": "array", "items": {"type": "object"}, "description": "The operations, in order: {\"op\": \"set_layer\", \"material\": 0, \"layer\": 0, \"filter_mode\": \"Blend\"} ..."},
+            "to": {"type": "string", "description": "Where to write the model (.mdx or .mdl); default `path`"},
+        }, "required": ["path", "ops"]},
+    }, {
+        "name": "mdx_write",
+        "description": "Writes a model from its text form, MDL (as mdx_text gives it): the whole text, or (`from_line`, `to_line`) lines of the model's text now replaced by `text` (lines as mdx_text numbers them, from 0; `to_line` not included), so a long model's part is changed without sending all of it. The text is read as the game's tools read MDL; an error says its line, and nothing is written. Written to `to`, else back to `path`; MDL when the file is .mdl, else MDX.",
+        "inputSchema": {"type": "object", "properties": {
+            "path": {"type": "string", "description": "The model: a file to write (and, with from_line, the model whose lines are replaced, read as for mdx_info)"},
+            "archive": {"type": "string", "description": "An MPQ archive or a map to read `path` from (with from_line)"},
+            "game": crate::source::game_schema(),
+            "roots": crate::source::roots_schema(),
+            "project": crate::source::project_schema(),
+            "text": {"type": "string", "description": "MDL: the whole model, or the lines that replace from_line..to_line"},
+            "from_line": {"type": "integer", "minimum": 0, "description": "The first line replaced"},
+            "to_line": {"type": "integer", "minimum": 0, "description": "The line after the last replaced (default from_line: an insertion)"},
+            "to": {"type": "string", "description": "Where to write the model (.mdx or .mdl); default `path`"},
+        }, "required": ["path", "text"]},
     }])
 }
 
@@ -39,6 +65,8 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     match name {
         "mdx_info" => Some(info(args)),
         "mdx_text" => Some(text(args)),
+        "mdx_edit" => Some(edit(args)),
+        "mdx_write" => Some(write(args)),
         _ => None,
     }
 }
@@ -52,6 +80,137 @@ fn text(args: &Value) -> Result<Value, String> {
     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(2000) as usize;
     let part = lines.iter().skip(offset).take(limit).copied().collect::<Vec<_>>().join("\n");
     Ok(json!({"lines": lines.len(), "offset": offset, "text": part}))
+}
+
+/// Where a changed model goes: `to`, else `path` when it's a file of its
+/// own on disk.
+fn target(args: &Value) -> Result<std::path::PathBuf, String> {
+    if let Some(to) = args.get("to").and_then(Value::as_str) {
+        return Ok(to.into());
+    }
+    let path = crate::source::arg_str(args, "path")?;
+    if args.get("archive").is_some() || !std::path::Path::new(path).is_file() {
+        return Err(format!("{path} isn't a file on disk: say where to write it (`to`)"));
+    }
+    Ok(path.into())
+}
+
+/// Writes `m` to `to`: MDL for a .mdl, MDX else.
+fn save(m: &mdx_rs::Model, to: &std::path::Path) -> Result<usize, String> {
+    let mdl = to.extension().is_some_and(|e| e.eq_ignore_ascii_case("mdl"));
+    let bytes = if mdl { mdx_rs::mdl::to_mdl(m)?.into_bytes() } else { m.to_bytes().map_err(|e| e.to_string())? };
+    std::fs::write(to, &bytes).map_err(|e| format!("{}: {e}", to.display()))?;
+    Ok(bytes.len())
+}
+
+fn number(o: &Value, key: &str) -> Result<Option<f64>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_f64().map(Some).ok_or(format!("`{key}`: a number")),
+    }
+}
+
+fn index(o: &Value, key: &str) -> Result<Option<u32>, String> {
+    match number(o, key)? {
+        Some(n) if n >= 0.0 && n.fract() == 0.0 && n <= u32::MAX as f64 => Ok(Some(n as u32)),
+        Some(n) => Err(format!("`{key}`: {n} isn't a whole number from 0")),
+        None => Ok(None),
+    }
+}
+
+fn need(o: &Value, key: &str) -> Result<usize, String> {
+    index(o, key)?.map(|n| n as usize).ok_or(format!("`{key}` is needed"))
+}
+
+fn flag(o: &Value, key: &str) -> Result<Option<bool>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_bool().map(Some).ok_or(format!("`{key}`: true or false")),
+    }
+}
+
+fn string(o: &Value, key: &str) -> Result<Option<String>, String> {
+    match o.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => v.as_str().map(|s| Some(s.to_string())).ok_or(format!("`{key}`: a string")),
+    }
+}
+
+/// An operation of `ops`, from its JSON.
+fn op(o: &Value) -> Result<mdx_rs::edit::Op, String> {
+    use mdx_rs::edit::{FILTER_MODES, Op};
+    let f32_of = |k: &str| number(o, k).map(|n| n.map(|n| n as f32));
+    Ok(match o.get("op").and_then(Value::as_str).ok_or("each operation needs `op`")? {
+        "set_model" => Op::SetModel { name: string(o, "name")?, blend_time: index(o, "blend_time")? },
+        "set_texture" => Op::SetTexture { index: need(o, "index")?, path: string(o, "path")?, replaceable_id: index(o, "replaceable_id")?, wrap_width: flag(o, "wrap_width")?, wrap_height: flag(o, "wrap_height")? },
+        "set_material" => Op::SetMaterial { index: need(o, "index")?, priority_plane: number(o, "priority_plane")?.map(|n| n as i32) },
+        "set_layer" => {
+            let filter_mode = match o.get("filter_mode") {
+                Some(Value::String(s)) => Some(FILTER_MODES.iter().position(|m| m.eq_ignore_ascii_case(s)).ok_or(format!("filter mode {s:?}: {}", FILTER_MODES.join(", ")))? as u32),
+                _ => index(o, "filter_mode")?,
+            };
+            Op::SetLayer { material: need(o, "material")?, layer: need(o, "layer")?, filter_mode, texture: index(o, "texture")?, alpha: f32_of("alpha")?, unshaded: flag(o, "unshaded")?, two_sided: flag(o, "two_sided")? }
+        }
+        "set_sequence" => Op::SetSequence { index: need(o, "index")?, name: string(o, "name")?, start: index(o, "start")?, end: index(o, "end")?, move_speed: f32_of("move_speed")?, rarity: f32_of("rarity")?, looping: flag(o, "looping")? },
+        "delete_sequence" => Op::DeleteSequence { index: need(o, "index")? },
+        "rename_node" => Op::RenameNode { name: string(o, "name")?.ok_or("`name` is needed")?, to: string(o, "to")?.ok_or("`to` is needed")? },
+        "delete_geoset" => Op::DeleteGeoset { index: need(o, "index")? },
+        "recalculate_extents" => Op::RecalculateExtents,
+        "scale" => Op::Scale { factor: f32_of("factor")?.ok_or("`factor` is needed")? },
+        "translate" => {
+            let by = o.get("by").and_then(Value::as_array).filter(|a| a.len() == 3).ok_or("`by`: [x, y, z]")?;
+            let mut v = [0.0; 3];
+            for (i, n) in by.iter().enumerate() {
+                v[i] = n.as_f64().ok_or("`by`: [x, y, z], numbers")? as f32;
+            }
+            Op::Translate { by: v }
+        }
+        other => return Err(format!("no operation {other:?}: set_model, set_texture, set_material, set_layer, set_sequence, delete_sequence, rename_node, delete_geoset, scale, translate, recalculate_extents")),
+    })
+}
+
+fn edit(args: &Value) -> Result<Value, String> {
+    let path = crate::source::arg_str(args, "path")?;
+    let to = target(args)?;
+    let ops = args.get("ops").and_then(Value::as_array).ok_or("`ops`: a list of operations")?;
+    let mut m = mdx_rs::parse_file(&read(args)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut said = Vec::new();
+    for (i, o) in ops.iter().enumerate() {
+        let op = op(o).map_err(|e| format!("operation {i}: {e}"))?;
+        said.push(mdx_rs::edit::apply(&mut m, &op).map_err(|e| format!("operation {i}: {e} (nothing written)"))?);
+    }
+    let bytes = save(&m, &to)?;
+    Ok(json!({"written": to.display().to_string(), "bytes": bytes, "done": said}))
+}
+
+fn write(args: &Value) -> Result<Value, String> {
+    let path = crate::source::arg_str(args, "path")?;
+    let text = crate::source::arg_str(args, "text")?;
+    let to = match args.get("to").and_then(Value::as_str) {
+        Some(to) => std::path::PathBuf::from(to),
+        None if args.get("archive").is_none() => path.into(),
+        None => return Err(format!("{path} is in an archive: say where to write it (`to`)")),
+    };
+    let whole = match index(args, "from_line")? {
+        None => text.to_string(),
+        Some(from) => {
+            let m = mdx_rs::parse_file(&read(args)?).map_err(|e| format!("{path}: {e}"))?;
+            let now = mdx_rs::mdl::to_mdl(&m).map_err(|e| format!("{path}: {e}"))?;
+            let lines: Vec<&str> = parser_rs::lines::lines(&now).collect();
+            let from = from as usize;
+            let upto = index(args, "to_line")?.map(|n| n as usize).unwrap_or(from);
+            if from > upto || upto > lines.len() {
+                return Err(format!("lines {from}..{upto}: the model has {}", lines.len()));
+            }
+            let mut out: Vec<&str> = lines[..from].to_vec();
+            out.extend(parser_rs::lines::lines(text));
+            out.extend(&lines[upto..]);
+            out.join("\n") + "\n"
+        }
+    };
+    let m = mdx_rs::mdl::parse(whole.as_bytes()).map_err(|e| format!("the MDL: {e} (nothing written)"))?;
+    let bytes = save(&m, &to)?;
+    Ok(json!({"written": to.display().to_string(), "bytes": bytes, "geosets": m.geosets().len(), "sequences": m.sequences().len(), "bones": m.bones().len()}))
 }
 
 fn read(args: &Value) -> Result<Vec<u8>, String> {
