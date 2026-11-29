@@ -61,6 +61,8 @@ pub fn lookup(args: &serde_json::Value) -> wc3_server::game::Lookup {
         hd: args.get("hd").and_then(serde_json::Value::as_bool).unwrap_or(from_project.hd),
         de: from_project.de,
         locale: from_project.locale,
+        // The icons its sources make (`[icons]`): the project's.
+        icons: from_project.icons,
     }
 }
 

@@ -226,14 +226,17 @@ fn what_world_editor_makes_on_save_made_again() {
     t.height = 33;
     t.points = vec![t.points[0]; 33 * 33];
     std::fs::write(dir.join("map/war3map.w3e"), t.to_bytes().unwrap()).unwrap();
-    let out = run("map_derive", json!({"project": dir})).unwrap();
+    // Files none of the roots has: where, said.
+    assert!(run("map_derive", json!({"project": dir})).unwrap_err().contains("say where"));
+    assert!(run("map_derive", json!({"project": dir, "into": "elsewhere"})).unwrap_err().contains("not a root"));
+    let out = run("map_derive", json!({"project": dir, "into": "map"})).unwrap();
     assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out}");
     let wpm = wpm_rs::parse(&std::fs::read(dir.join("map/war3map.wpm")).unwrap()).unwrap();
     assert_eq!((wpm.width, wpm.height), (128, 128));
     assert!(dir.join("map/war3mapMap.blp").exists() && dir.join("map/war3map.mmp").exists());
     // One alone.
     std::fs::remove_file(dir.join("map/war3map.mmp")).unwrap();
-    let out = run("map_derive", json!({"project": dir, "what": ["icons"]})).unwrap();
+    let out = run("map_derive", json!({"project": dir, "what": ["icons"], "into": "map"})).unwrap();
     assert_eq!(out["written"].as_array().unwrap().len(), 1);
     assert!(run("map_derive", json!({"project": dir, "what": ["shadows"]})).unwrap_err().contains("pathing, minimap or icons"));
 }
@@ -248,7 +251,7 @@ fn a_projects_map_resized() {
     t.height = 33;
     t.points = vec![t.points[0]; 33 * 33];
     std::fs::write(dir.join("map/war3map.w3e"), t.to_bytes().unwrap()).unwrap();
-    let out = run("map_resize", json!({"project": dir, "right": 8, "margins": [1, 1, 1, 1]})).unwrap();
+    let out = run("map_resize", json!({"project": dir, "right": 8, "margins": [1, 1, 1, 1], "into": "map"})).unwrap();
     assert_eq!((out["width"].clone(), out["height"].clone()), (json!(40), json!(32)));
     let back = w3e_rs::parse(&std::fs::read(dir.join("map/war3map.w3e")).unwrap()).unwrap();
     assert_eq!(back.width, 41);

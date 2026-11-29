@@ -113,6 +113,7 @@ pub fn tools() -> Value {
                 "project": {"type": "string", "description": "The project's folder (its wc3.bni)"},
                 "left": {"type": "integer"}, "right": {"type": "integer"}, "bottom": {"type": "integer"}, "top": {"type": "integer"},
                 "margins": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 4, "maxItems": 4, "description": "The playable area's margins in cells: left, right, bottom, top"},
+                "into": {"type": "string", "description": "A root of the project's map (as [map] root= names it, or its path) to write a file none of the roots has into; without it, such a file is an error that names them"},
             }, "required": ["project"]},
         },
         {
@@ -121,6 +122,7 @@ pub fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "project": {"type": "string", "description": "The project's folder (its wc3.bni)"},
                 "what": {"type": "array", "items": {"type": "string", "enum": ["pathing", "minimap", "icons"]}, "description": "What to make (default all three)"},
+                "into": {"type": "string", "description": "A root of the project's map (as [map] root= names it, or its path) to write a file none of the roots has into; without it, such a file is an error that names them"},
             }, "required": ["project"]},
         },
         {
@@ -256,6 +258,7 @@ fn resize(args: &Value) -> Result<Value, String> {
     };
     let mut s = wc3_editor::session::Session::open(&root)?;
     s.draw();
+    s.save_into = into(args, &root)?;
     let state = |msgs: Vec<ServerMsg>| msgs.into_iter().rev().find_map(|m| if let ServerMsg::State(st) = m { Some(st) } else { None }).unwrap_or_default();
     let done = state(s.resize(sides, margins));
     if !done.dirty {
@@ -266,6 +269,20 @@ fn resize(args: &Value) -> Result<Value, String> {
         return Err(saved.message);
     }
     Ok(json!({"resized": done.message, "saved": saved.message, "width": s.terrain.width - 1, "height": s.terrain.height - 1, "margins": s.info.as_ref().map(|i| i.camera_complements)}))
+}
+
+/// `into`: one of the project's roots (by its path, or as `[map] root=`
+/// writes it, against the project's folder), where a file none of the
+/// roots has is written.
+fn into(args: &Value, project: &std::path::Path) -> Result<Option<std::path::PathBuf>, String> {
+    let Some(given) = args.get("into").and_then(Value::as_str).filter(|s| !s.is_empty()) else { return Ok(None) };
+    let manifest = project.join(wc3_server::project::MANIFEST);
+    let (p, _) = wc3_server::project::load(project, &std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?);
+    let root = wc3_server::project::resolve(project, given);
+    if !p.roots.contains(&root) {
+        return Err(format!("`into` {given}: not a root of the map ({})", p.roots.iter().map(|r| r.display().to_string()).collect::<Vec<_>>().join(", ")));
+    }
+    Ok(Some(root))
 }
 
 fn derive(args: &Value) -> Result<Value, String> {
@@ -279,6 +296,7 @@ fn derive(args: &Value) -> Result<Value, String> {
     }
     let mut s = wc3_editor::session::Session::open(&root)?;
     s.draw();
+    s.save_into = into(args, &root)?;
     let has = |w: &str| what.contains(&w);
     let written = s.derive(has("pathing"), has("minimap"), has("icons"))?;
     Ok(json!({"written": written}))
