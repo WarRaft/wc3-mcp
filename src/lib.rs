@@ -8,6 +8,7 @@
 //! it as `wc3 mcp` ([`run`]).
 
 mod blp;
+mod image;
 mod casc;
 mod code;
 mod imp;
