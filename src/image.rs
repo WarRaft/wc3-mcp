@@ -29,9 +29,9 @@ pub fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "from": {"type": "string", "description": "The picture on disk"},
                 "path": picture_out,
-                "ops": {"type": "array", "items": {"type": "object", "properties": {"op": {"type": "string", "enum": ["crop", "trim", "square", "rotate", "flip", "resize", "pow2"]}}, "required": ["op"]}, "description": "The operations, in order: [{\"op\":\"trim\"},{\"op\":\"square\"},{\"op\":\"resize\",\"width\":64}]"},
+                "ops": {"type": "array", "items": {"type": "object", "properties": {"op": {"type": "string", "enum": ["crop", "trim", "square", "rotate", "flip", "resize", "pow2"]}}, "required": ["op"]}, "description": "The operations, in order: [{\"op\":\"trim\"},{\"op\":\"square\"},{\"op\":\"resize\",\"width\":64}]; none: the picture only converted to `path`'s format"},
                 "quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "BLP's and JPEG's quality (default 90)"},
-            }, "required": ["from", "ops"]},
+            }, "required": ["from"]},
         },
         {
             "name": "image_grid_cut",
@@ -201,7 +201,7 @@ fn edit(args: &Value) -> Result<Value, String> {
     let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(90).clamp(1, 100) as u8;
     let mut img = load(from)?;
     let before = img.dimensions();
-    for (i, op) in args.get("ops").and_then(Value::as_array).ok_or("`ops` is missing")?.iter().enumerate() {
+    for (i, op) in args.get("ops").and_then(Value::as_array).into_iter().flatten().enumerate() {
         img = edit_op(img, op).map_err(|e| format!("ops[{i}]: {e}"))?;
     }
     let size = write(&img, to, quality)?;

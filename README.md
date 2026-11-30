@@ -352,6 +352,11 @@ or `game` and `roots`:
 | `blp_image` | a texture as a PNG picture and what it is (BLP1/BLP2 JPEG, palette, DXT; DDS; TGA; `war3map.shd`): version, encoding, alpha bits, its mips; from disk, inside a map, or through the layers as the game finds a texture (`.dds .tga .blp`); a mip of up to 1024 a side unless `mip` |
 | `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs, libjpeg-turbo): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
 | `image_edit` | a picture edited as the image viewer's Edit does, the operations in order (crop, trim, square, rotate, flip, resize, pow2), written as BLP, PNG, TGA or JPEG by the path's extension; gives back the picture |
+| `project_new` | a project in a folder, as the extension's New Project: `wc3.bni` saying what each section is for (the extension's template), `map/`, `src/`, `icons/`; or of a map in it, the map its root |
+| `map_new` | a new map's World Editor files in a root: a tileset's, its ground tile, its size, classic or Reforged by the project's game |
+| `map_info` | a map's `HM3W` header (what the lobby shows) and its named and nameless files |
+| `map_names` | a protected map's files' names found again (`deep`: every string with every extension), its `(listfile)` written when asked |
+| `map_to_folder` | a map's named files into a folder, the project's `[map] root=` the folder in its place |
 | `image_grid_cut` | a sheet of pictures cut into cells (an offset and a cell's size on each side, guessed when left out), written as <name>_<row>_<column>; empty ones left out; gives back the sheet with the grid drawn |
 | `rmbg_models` | the background-removal networks (U2-Net, IS-Net, BiRefNet, BEN2 …, the user's own): downloaded, an update, or not; ONNX Runtime's state; where they're kept (`WC3_RMBG_HOME`, else the WC3 extension's global storage of VS Code: shared with it) |
 | `rmbg_download` | a network and ONNX Runtime for the system (PyPI's official wheel, its library taken out) downloaded, hashes checked |

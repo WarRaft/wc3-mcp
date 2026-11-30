@@ -12,6 +12,7 @@ mod image;
 mod casc;
 mod code;
 mod imp;
+mod maps;
 mod mdx;
 mod mmp;
 mod wct;
