@@ -101,7 +101,7 @@ fn initialize(params: &Value) -> Value {
             Projects and maps: project_new (a wc3.bni saying what each section is for; empty, or of a map), map_new (a new map's files of a tileset), \
             map_info (the HM3W header the lobby shows; named and nameless files), map_names (a protected map's names found again, its listfile written), \
             map_to_folder (a map's files into a folder, the project's root). \
-            Pictures: image_edit (crop, trim, square, rotate, flip, resize, powers of two; written as BLP, PNG, TGA or JPEG), \
+            Pictures: mdx_frames (a model's animation recorded as an animated WebP with transparency, drawn by the WC3 extension's viewer in VS Code), image_edit (crop, trim, square, rotate, flip, resize, powers of two; written as BLP, PNG, TGA or JPEG), \
             image_rmbg removes a background with a network on this machine (rmbg_models lists them, rmbg_download gets one and ONNX Runtime), \
             a sticker's outline too; icon_sets and icon_preview for a project's icons (a picture in its icons folder and a .bni beside it make BTN, DISBTN ...). \
             Models (.mdx, .mdl): mdx_info for what's in one (geosets, materials, textures, sequences), mdx_text for it as MDL text, from disk, a map or the game's files. \

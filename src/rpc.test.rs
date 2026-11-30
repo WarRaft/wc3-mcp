@@ -22,7 +22,7 @@ fn initialize_and_list() {
             .collect();
     let want = "slk_info slk_read slk_get slk_set slk_lint \
                 mpq_info mpq_list mpq_read mpq_extract mpq_verify mpq_create mpq_add mpq_remove mpq_rename casc_list casc_read \
-                obj_list obj_get obj_text obj_check obj_set obj_new obj_delete obj_values obj_find game_read game_find game_missing blp_image blp_write image_edit image_grid_cut rmbg_models rmbg_download image_rmbg icon_sets icon_preview project_new map_new map_info map_names map_to_folder fdf_frames wai_text wai_script wai_write \
+                obj_list obj_get obj_text obj_check obj_set obj_new obj_delete obj_values obj_find game_read game_find game_missing blp_image blp_write image_edit image_grid_cut mdx_frames rmbg_models rmbg_download image_rmbg icon_sets icon_preview project_new map_new map_info map_names map_to_folder fdf_frames wai_text wai_script wai_write \
                 wts_list wts_get wts_resolve wts_set wts_lint \
                 w3c_list w3c_set w3c_new w3c_delete \
                 w3e_info w3e_image w3e_brush w3e_tiles map_resize map_derive w3e_points w3e_set w3i_text w3i_write w3r_list w3r_set w3r_new w3r_delete w3s_list w3s_set w3s_new w3s_delete wpm_info wpm_image wpm_cells wpm_set \

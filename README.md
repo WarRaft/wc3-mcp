@@ -357,6 +357,7 @@ or `game` and `roots`:
 | `map_info` | a map's `HM3W` header (what the lobby shows) and its named and nameless files |
 | `map_names` | a protected map's files' names found again (`deep`: every string with every extension), its `(listfile)` written when asked |
 | `map_to_folder` | a map's named files into a folder, the project's `[map] root=` the folder in its place |
+| `mdx_frames` | a model's animation recorded as an animated WebP with transparency (or PNGs, a sheet, a GIF), drawn by the WC3 extension's model viewer in VS Code through its bridge (`WC3_BRIDGE`, else its `bridge.json`): the animation, fps, scale, quality, angles, the camera turned round and above, the part of the view kept; its first frame given back |
 | `image_grid_cut` | a sheet of pictures cut into cells (an offset and a cell's size on each side, guessed when left out), written as <name>_<row>_<column>; empty ones left out; gives back the sheet with the grid drawn |
 | `rmbg_models` | the background-removal networks (U2-Net, IS-Net, BiRefNet, BEN2 …, the user's own): downloaded, an update, or not; ONNX Runtime's state; where they're kept (`WC3_RMBG_HOME`, else the WC3 extension's global storage of VS Code: shared with it) |
 | `rmbg_download` | a network and ONNX Runtime for the system (PyPI's official wheel, its library taken out) downloaded, hashes checked |

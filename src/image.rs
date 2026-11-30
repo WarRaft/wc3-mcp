@@ -47,6 +47,23 @@ pub fn tools() -> Value {
             }, "required": ["from"]},
         },
         {
+            "name": "mdx_frames",
+            "description": "A model's animation recorded as pictures, for previews, as the model viewer's Frames records it: drawn by the WC3 extension in VS Code (open, with the extension: the viewer's own drawing, particles and ribbons and team colour as it shows them), the model opened beside and closed again. The camera fits the model, then turns round it (`camera.yaw` degrees), above it (`camera.pitch`), closer (`camera.zoom` times); `box` the part of the view kept (fractions of it; all of it by default: nothing cut by itself, as effects fly far). An animated WebP with its transparency by default (or PNGs, a sheet, a GIF). Gives back the files and its first frame.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The .mdx or .mdl on disk"},
+                "out": {"type": "string", "description": "The folder to write into (default: the model's)"},
+                "sequence": {"description": "The animation: its name (Stand, Attack - 1; the first starting with it), or its index (default Stand)"},
+                "format": {"type": "string", "enum": ["webp", "png", "sheet", "gif"]},
+                "fps": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Frames a second (default 15)"},
+                "scale": {"type": "number", "minimum": 1, "maximum": 4, "description": "The view's pixels times this (default 1)"},
+                "quality": {"type": "number", "description": "WebP: 1 lossless, else 0.75 to 0.9 (default 0.9)"},
+                "angles": {"type": "integer", "enum": [1, 4, 8], "description": "Round the model, one after another"},
+                "transparent": {"type": "boolean", "description": "No background (default true)"},
+                "camera": {"type": "object", "properties": {"yaw": {"type": "number"}, "pitch": {"type": "number"}, "zoom": {"type": "number"}}},
+                "box": {"type": "object", "description": "The part of the view kept, as fractions: {x, y, w, h}", "properties": {"x": {"type": "number"}, "y": {"type": "number"}, "w": {"type": "number"}, "h": {"type": "number"}}},
+            }, "required": ["path"]},
+        },
+        {
             "name": "rmbg_models",
             "description": "The networks background removal can use (U2-Net, IS-Net, BiRefNet, BEN2 ..., and the user's own from VS Code's wc3.rmbg.customModels): id, what it's good for, size, whether it's downloaded (or an update is there), and whether ONNX Runtime is. Kept where the WC3 extension keeps them, shared with it.",
             "inputSchema": {"type": "object", "properties": {}},
@@ -91,6 +108,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "image_edit" => edit(args),
         "image_grid_cut" => grid_cut(args),
         "rmbg_models" => models(),
+        "mdx_frames" => frames(args),
         "rmbg_download" => download_tool(args),
         "image_rmbg" => rmbg(args),
         "icon_sets" => icon_sets(args),
@@ -611,6 +629,67 @@ fn rmbg(args: &Value) -> Result<Value, String> {
         {"type": "text", "text": format!("{to}: {}x{}, {size} bytes, by {id}{}", cut.width(), cut.height(), if ran { format!(" ({ms} ms)") } else { " (its mask kept: the network not run)".into() })},
         shown(&cut),
     ]}))
+}
+
+// --- mdx_frames: the extension's drawing, through its bridge ---
+
+/// The WC3 extension's socket: `WC3_BRIDGE` (VS Code starting this
+/// server says it), else the one its `bridge.json` names (beside the
+/// networks' home, in its global storage).
+fn bridge_address() -> Result<String, String> {
+    if let Ok(a) = std::env::var("WC3_BRIDGE") {
+        return Ok(a);
+    }
+    let file = rmbg_home().parent().map(|p| p.join("bridge.json")).ok_or("no extension storage")?;
+    let text = std::fs::read_to_string(&file).map_err(|_| "the WC3 extension isn't running in VS Code (it draws the frames): open VS Code with it".to_string())?;
+    serde_json::from_str::<Value>(&text).ok().and_then(|v| v["address"].as_str().map(str::to_string)).ok_or(format!("{}: no address", file.display()))
+}
+
+/// A request to the extension, its answer.
+fn bridge(request: &Value) -> Result<Value, String> {
+    use std::io::{BufRead, BufReader, Write};
+    let address = bridge_address()?;
+    let gone = |e: std::io::Error| format!("the WC3 extension doesn't answer ({address}: {e}): is VS Code with it open?");
+    #[cfg(unix)]
+    let stream = std::os::unix::net::UnixStream::connect(&address).map_err(gone)?;
+    #[cfg(unix)]
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(900)));
+    #[cfg(windows)]
+    let stream = std::fs::OpenOptions::new().read(true).write(true).open(&address).map_err(gone)?;
+    let mut writer = stream.try_clone().map_err(|e| e.to_string())?;
+    writer.write_all(format!("{request}\n").as_bytes()).map_err(|e| e.to_string())?;
+    let mut line = String::new();
+    BufReader::new(stream).read_line(&mut line).map_err(|e| e.to_string())?;
+    let answer: Value = serde_json::from_str(&line).map_err(|e| format!("the extension's answer: {e}"))?;
+    match answer.get("error").and_then(Value::as_str) {
+        Some(e) => Err(e.to_string()),
+        None => Ok(answer),
+    }
+}
+
+fn frames(args: &Value) -> Result<Value, String> {
+    let path = crate::source::arg_str(args, "path")?;
+    let abs = std::fs::canonicalize(path).map_err(|e| format!("{path}: {e}"))?;
+    let mut request = args.clone();
+    request["op"] = json!("frames");
+    request["path"] = json!(abs);
+    if let Some(out) = args.get("out").and_then(Value::as_str) {
+        std::fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
+        request["out"] = json!(std::fs::canonicalize(out).map_err(|e| e.to_string())?);
+    }
+    let r = bridge(&request)?;
+    let files: Vec<String> = r["files"].as_array().into_iter().flatten().filter_map(|f| f.as_str().map(str::to_string)).collect();
+    let mut content = vec![json!({"type": "text", "text": format!("{} ({}): {}", r["sequence"].as_str().unwrap_or(""), r["options"], files.join(", "))})];
+    // Its first frame, to look at.
+    if let Some(first) = files.first().and_then(|f| std::fs::read(f).ok()) {
+        let t = wc3_server::texture::decode(&first);
+        if let Some(m) = t.mips.first().filter(|m| t.error.is_empty() && !m.rgba.is_empty()) {
+            if let Some(img) = RgbaImage::from_raw(m.width, m.height, m.rgba.clone()) {
+                content.push(shown(&img));
+            }
+        }
+    }
+    Ok(json!({"mcp_content": content}))
 }
 
 // --- icons ---
