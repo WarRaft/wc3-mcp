@@ -143,3 +143,36 @@ fn a_projects_icon_sets_and_a_preview() {
     assert!(run("icon_preview", json!({"path": d.join("icons/Fire.tga"), "set": "nope"})).unwrap_err().contains("no set"));
     let _ = std::fs::remove_dir_all(&d);
 }
+
+#[test]
+fn a_sheet_cut_into_its_cells_the_grid_guessed_or_given() {
+    let d = temp("grid");
+    // 3x2 squares of 40, pitch 50, from 13,9, on black.
+    let (w, h) = (170u16, 120u16);
+    let mut t = vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    t.extend(w.to_le_bytes());
+    t.extend(h.to_le_bytes());
+    t.extend([32, 0x28]);
+    for y in 0..h as i32 {
+        for x in 0..w as i32 {
+            let inside = x >= 13 && y >= 9 && (x - 13) / 50 < 3 && (y - 9) / 50 < 2 && (x - 13) % 50 < 40 && (y - 9) % 50 < 40;
+            t.extend(if inside { [200, 100, 50, 255] } else { [0, 0, 0, 255] });
+        }
+    }
+    let from = d.join("Sheet.tga");
+    std::fs::write(&from, t).unwrap();
+    let r = run("image_grid_cut", json!({"from": from})).unwrap();
+    assert!(r["mcp_content"][0]["text"].as_str().unwrap().contains("3x2 cells of 50x50 from 8,4 (guessed); 6 written"), "{r}");
+    let mut names: Vec<String> = std::fs::read_dir(d.join("Sheet_cells")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    assert_eq!(names.first().map(String::as_str), Some("Sheet_1_1.png"));
+    assert_eq!(names.len(), 6);
+    let cell = wc3_server::texture::decode(&std::fs::read(d.join("Sheet_cells/Sheet_1_1.png")).unwrap());
+    assert_eq!((cell.width, cell.height), (50, 50));
+    // Given: 2x2 of 85x60, empties kept, as BLP; a dry run writes nothing.
+    let r = run("image_grid_cut", json!({"from": from, "dir": d.join("out"), "x_offset": 0, "cell_width": 85, "y_offset": 0, "cell_height": 60, "format": "blp", "keep_empty": true})).unwrap();
+    assert!(r["mcp_content"][0]["text"].as_str().unwrap().contains("2x2 cells of 85x60 from 0,0; 4 written"), "{r}");
+    run("image_grid_cut", json!({"from": from, "dir": d.join("dry"), "dry_run": true})).unwrap();
+    assert!(!d.join("dry").exists());
+    let _ = std::fs::remove_dir_all(&d);
+}

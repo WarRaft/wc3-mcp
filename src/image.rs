@@ -34,6 +34,19 @@ pub fn tools() -> Value {
             }, "required": ["from", "ops"]},
         },
         {
+            "name": "image_grid_cut",
+            "description": "Cuts a sheet of pictures (icons drawn on one image, a sprite sheet) into cells, as the image viewer's Grid Cut does: on each side an offset and a cell's size; left out, the grid is guessed (the corner's colour the background, the runs of something between lines of it, their most common pitch). Writes each cell into `dir` (default <name>_cells beside it) as <name>_<row>_<column> in `format`; empty cells (all clear, or the corner's colour) left out unless `keep_empty`. Gives back the grid used and the sheet with the grid drawn over it.",
+            "inputSchema": {"type": "object", "properties": {
+                "from": {"type": "string", "description": "The sheet on disk"},
+                "dir": {"type": "string", "description": "Where the cells go"},
+                "x_offset": {"type": "integer", "minimum": 0}, "cell_width": {"type": "integer", "minimum": 1},
+                "y_offset": {"type": "integer", "minimum": 0}, "cell_height": {"type": "integer", "minimum": 1},
+                "format": {"type": "string", "enum": ["png", "blp", "tga", "jpg"], "description": "Default png"},
+                "keep_empty": {"type": "boolean"},
+                "dry_run": {"type": "boolean", "description": "Only the grid and its picture, nothing written"},
+            }, "required": ["from"]},
+        },
+        {
             "name": "rmbg_models",
             "description": "The networks background removal can use (U2-Net, IS-Net, BiRefNet, BEN2 ..., and the user's own from VS Code's wc3.rmbg.customModels): id, what it's good for, size, whether it's downloaded (or an update is there), and whether ONNX Runtime is. Kept where the WC3 extension keeps them, shared with it.",
             "inputSchema": {"type": "object", "properties": {}},
@@ -76,6 +89,7 @@ pub fn tools() -> Value {
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "image_edit" => edit(args),
+        "image_grid_cut" => grid_cut(args),
         "rmbg_models" => models(),
         "rmbg_download" => download_tool(args),
         "image_rmbg" => rmbg(args),
@@ -194,6 +208,103 @@ fn edit(args: &Value) -> Result<Value, String> {
     Ok(json!({"mcp_content": [
         {"type": "text", "text": format!("{to}: {}x{} (was {}x{}), {size} bytes", img.width(), img.height(), before.0, before.1)},
         shown(&img),
+    ]}))
+}
+
+// --- image_grid_cut ---
+
+/** Is `p` like the background `bg`: clear when it is, else its colour. */
+fn alike(p: &blp::image::Rgba<u8>, bg: &blp::image::Rgba<u8>) -> bool {
+    if bg[3] == 0 { p[3] < 16 } else { (0..4).map(|i| p[i].abs_diff(bg[i]) as u32).sum::<u32>() <= 24 }
+}
+
+/// One side's grid guessed: the runs of something between lines all
+/// background; the cell their pitch, first to last, the offset centring
+/// what's in a cell (as the viewer's `guessGrid`).
+fn guess_axis(img: &RgbaImage, cols: bool) -> (u32, u32) {
+    let bg = *img.get_pixel(0, 0);
+    let (size, across) = if cols { (img.width(), img.height()) } else { (img.height(), img.width()) };
+    let empty = |n: u32| (0..across).all(|k| alike(if cols { img.get_pixel(n, k) } else { img.get_pixel(k, n) }, &bg));
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for n in 0..size {
+        if empty(n) {
+            continue;
+        }
+        match runs.last_mut() {
+            Some(r) if r.1 == n => r.1 = n + 1,
+            _ => runs.push((n, n + 1)),
+        }
+    }
+    if runs.len() < 2 {
+        return (0, size);
+    }
+    let most = |v: Vec<u32>| {
+        let mut count = std::collections::BTreeMap::new();
+        for x in v {
+            *count.entry(x).or_insert(0u32) += 1;
+        }
+        count.into_iter().max_by_key(|&(x, n)| (n, x)).map(|(x, _)| x).unwrap_or(1)
+    };
+    // The pitch: the runs' first to last, evenly (a sheet's is often not
+    // a whole number: 1024 for 5 is 204.8), rounded down.
+    let cell = ((runs[runs.len() - 1].0 - runs[0].0) / (runs.len() as u32 - 1)).clamp(1, size);
+    let length = most(runs.iter().map(|r| r.1 - r.0).collect()).min(cell);
+    let mut offset = runs[0].0.saturating_sub((cell - length) / 2);
+    // As many cells as runs, inside the picture: smaller when they don't
+    // fit (the last a pixel short of the pitch the runs say).
+    let count = runs.len() as u32;
+    let cell = if count * cell > size { (size / count).max(1) } else { cell };
+    if offset + count * cell > size {
+        offset = size - count * cell;
+    }
+    (offset, cell)
+}
+
+fn grid_cut(args: &Value) -> Result<Value, String> {
+    let from = crate::source::arg_str(args, "from")?;
+    let img = load(from)?;
+    let n = |k: &str| args.get(k).and_then(Value::as_u64).map(|v| v as u32);
+    let (gx, gw) = guess_axis(&img, true);
+    let (gy, gh) = guess_axis(&img, false);
+    let (ox, cw, oy, ch) = (n("x_offset").unwrap_or(gx), n("cell_width").unwrap_or(gw).max(1), n("y_offset").unwrap_or(gy), n("cell_height").unwrap_or(gh).max(1));
+    let format = args.get("format").and_then(Value::as_str).unwrap_or("png");
+    let keep_empty = args.get("keep_empty").and_then(Value::as_bool).unwrap_or(false);
+    let bg = *img.get_pixel(0, 0);
+    let stem = Path::new(from).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let dir = args.get("dir").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| Path::new(from).with_file_name(format!("{stem}_cells")));
+    let dry = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let rows = if oy + ch <= img.height() { (img.height() - oy) / ch } else { 0 };
+    let cols = if ox + cw <= img.width() { (img.width() - ox) / cw } else { 0 };
+    let mut sheet = img.clone();
+    let mut written = Vec::new();
+    for r in 0..rows {
+        for c in 0..cols {
+            let (x, y) = (ox + c * cw, oy + r * ch);
+            let cell = imageops::crop_imm(&img, x, y, cw, ch).to_image();
+            let empty = cell.pixels().all(|p| alike(p, &bg));
+            // The grid drawn: the cell's edges, dim when it's empty.
+            let line = if empty { blp::image::Rgba([128, 128, 128, 255]) } else { blp::image::Rgba([0, 160, 255, 255]) };
+            for k in 0..cw {
+                sheet.put_pixel(x + k, y, line);
+                sheet.put_pixel(x + k, y + ch - 1, line);
+            }
+            for k in 0..ch {
+                sheet.put_pixel(x, y + k, line);
+                sheet.put_pixel(x + cw - 1, y + k, line);
+            }
+            if empty && !keep_empty || dry {
+                continue;
+            }
+            let digits = |v: u32| v.to_string().len();
+            let name = format!("{stem}_{:0rw$}_{:0cw2$}.{format}", r + 1, c + 1, rw = digits(rows), cw2 = digits(cols));
+            let to = dir.join(&name);
+            write(&cell, &to.to_string_lossy(), 90)?;
+            written.push(name);
+        }
+    }
+    Ok(json!({"mcp_content": [
+        {"type": "text", "text": format!("{from}: {cols}x{rows} cells of {cw}x{ch} from {ox},{oy}{}; {}", if n("cell_width").is_none() || n("cell_height").is_none() { " (guessed)" } else { "" }, if dry { "nothing written (dry run)".to_string() } else { format!("{} written into {}", written.len(), dir.display()) })},
+        shown(&sheet),
     ]}))
 }
 
