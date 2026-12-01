@@ -40,7 +40,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "test_map",
-            "description": "World Editor's Test Map for a project: its map built (`name`, else [test] build=, else the default build), copied into the game's folder as Maps\\Test\\WorldEditTestMap.w3x and the game started with it (not waited for): War3.exe -loadfile on Windows, [test] command= elsewhere (on macOS a Porting Kit wrapper's Wine, which the extension's Set Up Test Map writes). It runs the game on the user's computer: use it only when the user asks to test or run the map. Gives what was done, or what's wrong (a build's errors: nothing is run).",
+            "description": "World Editor's Test Map for a project: its map built (`name`, else [test] build=, else the default build), copied into the game's folder as Maps\\Test\\WorldEditTestMap.w3x and the game started with it (not waited for): Warcraft III 1.26a only (its Game.dll's version checked; another is refused): War3.exe -loadfile on Windows, wc3-run elsewhere (the original Game.dll in a native host); Reforged runs itself; [test] command= any other way. It runs the game on the user's computer: use it only when the user asks to test or run the map. Gives what was done, or what's wrong (a build's errors: nothing is run).",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
                 "name": {"type": "string", "description": "The [build] to run; [test] build= or the default when left out"},
