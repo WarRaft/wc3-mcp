@@ -147,7 +147,7 @@ fn write(args: &Value) -> Result<Value, String> {
     if !root.is_dir() {
         return Err(format!("{}: no such folder", root.display()));
     }
-    let doc = bni_rs::parse(text);
+    let doc = bni_rs::parse_text(text);
     let (_, problems) = wc3_server::project::load(root, text);
     let mut errors: Vec<(usize, String)> = doc.errors.iter().map(|e| (e.line, e.message.clone())).collect();
     errors.extend(problems.iter().filter(|i| i.level == parser_rs::Level::Error).map(|i| (i.line, i.message.clone())));
