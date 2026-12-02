@@ -27,6 +27,7 @@ wai-rs = { path = "../wai-rs" }
 wpm-rs = { path = "../wpm-rs" }
 imp-rs = { path = "../imp-rs" }
 mmp-rs = { path = "../mmp-rs" }
+w3g-rs = { path = "../w3g-rs" }
 wct-rs = { path = "../wct-rs" }
 shd-rs = { path = "../shd-rs" }
 fdf-rs = { path = "../fdf-rs" }

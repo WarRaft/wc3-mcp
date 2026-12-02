@@ -6,7 +6,7 @@
 //!   [`crate::obj::tools`], [`crate::wts::tools`], [`crate::w3c::tools`],
 //!   [`crate::w3e::tools`], [`crate::w3i::tools`],
 //!   [`crate::w3r::tools`], [`crate::w3s::tools`], [`crate::wpm::tools`], [`crate::imp::tools`],
-//!   [`crate::mmp::tools`], [`crate::wct::tools`], [`crate::shd::tools`],
+//!   [`crate::mmp::tools`], [`crate::w3g::tools`], [`crate::wct::tools`], [`crate::shd::tools`],
 //!   [`crate::doo::tools`], [`crate::wtg::tools`], [`crate::trg::tools`], [`crate::w3o::tools`],
 //!   [`crate::txt2::tools`]);
 //! - `tools/call` runs one: its answer is text (JSON for data), and a
@@ -84,7 +84,8 @@ fn initialize(params: &Value) -> Value {
             AI editor's files (.wai, war3map.wai): wai_text as text, wai_write back. Sounds (war3map.w3s): w3s_list, and w3s_set, w3s_new, w3s_delete; a sound by its variable or index. \
             Pathing (war3map.wpm): wpm_info, wpm_image for a picture (PNG), wpm_cells for a region, wpm_set to change one. \
             Imported files (war3map.imp): imp_list, imp_text, imp_write. Minimap icons (war3map.mmp): \
-            mmp_list, mmp_text, mmp_write. Custom script (war3map.wct): wct_text, wct_write. \
+            mmp_list, mmp_text, mmp_write. Replays (.w3g): w3g_text as text (the game, players, \
+            each turn's actions, chat), w3g_write back. Custom script (war3map.wct): wct_text, wct_write. \
             Shadow map (war3map.shd): shd_image. Doodads and units placed (war3map.doo, \
             war3mapUnits.doo): doo_list with filters, doo_get for the text of some, doo_set, doo_new, \
             doo_delete. GUI triggers (war3map.wtg; UI\\TriggerData.txt from the game's files): wtg_list, \
@@ -132,6 +133,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::wpm::call(name, &args))
         .or_else(|| crate::imp::call(name, &args))
         .or_else(|| crate::mmp::call(name, &args))
+        .or_else(|| crate::w3g::call(name, &args))
         .or_else(|| crate::wct::call(name, &args))
         .or_else(|| crate::shd::call(name, &args))
         .or_else(|| crate::doo::call(name, &args))
@@ -185,6 +187,7 @@ fn tools() -> Value {
     all.extend(crate::wpm::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::imp::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::mmp::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::w3g::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wct::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::shd::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::doo::tools().as_array().cloned().unwrap_or_default());

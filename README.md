@@ -264,6 +264,7 @@ by default), written on disk.
 | `imp_text`, `imp_write` | its text form (`imp-rs`), and back after checking it |
 | `mmp_list`  | `war3map.mmp`, the minimap icons: kind (and its name), place, color |
 | `mmp_text`, `mmp_write` | its text form (`mmp-rs`), and back |
+| `w3g_text`, `w3g_write` | a replay (`.w3g`, on disk only): its text form (`w3g-rs`: the game, settings, players, slots, then each turn's actions, checksums, chat), and back after checking it |
 | `wct_text`, `wct_write` | `war3map.wct`, the custom script: the map's header code and each trigger's custom text after `// @wct` marker lines (`script: "lua"` for `--`), and back |
 | `shd_image` | `war3map.shd`, a picture (PNG) of where trees and buildings cast shadow; its size from `war3map.w3e` beside it |
 

@@ -15,6 +15,7 @@ mod imp;
 mod maps;
 mod mdx;
 mod mmp;
+mod w3g;
 mod wct;
 mod shd;
 mod doo;
