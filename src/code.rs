@@ -355,7 +355,7 @@ fn build(args: &Value) -> Result<Value, String> {
         .iter()
         .map(|p| Ok((p.to_string_lossy().into_owned(), String::from_utf8_lossy(&std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?).into_owned())))
         .collect::<Result<_, String>>()?;
-    let sources: Vec<(wc3_build::from_jass::Source, jass_rs::Dialect)> = texts.iter().map(|(name, text)| (wc3_build::from_jass::Source { name, text }, jass_rs::Dialect::Jass)).collect();
+    let sources: Vec<(wc3_build::from_jass::Source, jass_rs::Dialect)> = texts.iter().map(|(name, text)| (wc3_build::from_jass::Source { name, text }, jass_rs::Dialect::JassVm)).collect();
     let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
     let options = wc3_build::jass::Options { uglify: flag("uglify"), inline: flag("inline"), dead_code: flag("dead_code"), string_hash: flag("string_hash"), ..Default::default() };
     // JassHelper's `//! import "path"`: beside the file importing it.

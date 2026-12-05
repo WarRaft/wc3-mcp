@@ -471,7 +471,7 @@ JASS calling only functions declared above:
   of one's own: `code_check`'s `strict` takes the files it glues, in
   their order, and checks them as that one script, each problem at its
   own file and line (`jass_rs::strict::check`).
-- **extended**: the project's sources, in extended JASS, where those are
+- **jass-vm**: the project's sources, in jass-vm, where those are
   fine (the build orders functions; locals go anywhere). A project can
   still turn `strict` on in `[lint]`; a tool can ask for either.
 
