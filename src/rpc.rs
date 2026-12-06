@@ -53,7 +53,7 @@ fn initialize(params: &Value) -> Value {
             project_write changes them, project_build builds its map, test_map runs it in the game (only when the user asks) (a [build]: the roots' files and war3map.j made anew). A modified editor's additions (natives in the GUI) go in a folder root as \
             UI\\TriggerData.patch.txt (and TriggerStrings.patch.txt ...), which change the game's file by meaning. \
             A project's code (JASS, vJASS, Zinc, Lua, AngelScript): code_check gives its problems as the editor \
-            shows them, code_format formats a file as the editor does, jass_rename renames a symbol everywhere it means it (ask it rather than editing names by \
+            shows them, code_format formats a file as the editor does, code_fix fixes one as its Fix button does, jass_rename renames a symbol everywhere it means it (ask it rather than editing names by \
             hand), jass_natives looks up the game's natives and functions, jass_build builds JASS files into one script. \
             SLK tables (.slk: Units\\UnitBalance.slk, \
             the *MetaData.slk ...): slk_info for the columns, slk_read to query rows, \

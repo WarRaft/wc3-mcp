@@ -41,6 +41,14 @@ pub fn tools() -> Value {
             }, "required": ["path"]},
         },
         {
+            "name": "code_fix",
+            "description": "Fixes a JASS file as the editor's Fix button does: everything that has one meaning only, each fix proved by reading the code again to the same program (an empty else, parentheses that group nothing, an unused local whose value calls nothing; in any file but strict JASS also call, set, local, takes nothing, returns nothing). A source is fixed with the code it goes with (every JASS file of the project it sees); a map's war3map.j alone, kept strict JASS. The project's [fix] turns fixes off (all on), and a fix whose lint rule is on (implicit-keyword ...) isn't made. Written back unless `dry_run`; how many places each fix changed, per file.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The JASS file (.j .ai; its project, the nearest wc3.bni above it)"},
+                "dry_run": {"type": "boolean", "description": "Say what would change, write nothing"},
+            }, "required": ["path"]},
+        },
+        {
             "name": "jass_rename",
             "description": "Renames a name of a project's code everywhere it means that symbol, as the editor's rename does: a function, global, local, parameter, type, struct, method, field, library, scope ... in every file of the project (JASS, vJASS, Zinc, Lua, AngelScript; the custom script inside a map too), shadowing and scopes respected. Refused, with why and nothing written, when it can't be done safely: a native or something of the game's scripts, a name declared nowhere in the project, a member declared in several structs, a new name that isn't a name or is already declared there, a map that can't be written. Give the current name; when several declarations have it (two functions' locals), `file` and `line` pick one. `dry_run` shows the edits without writing. Lines and columns from 1.",
             "inputSchema": {"type": "object", "properties": {
@@ -88,6 +96,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "code_check" => check(args),
         "code_format" => format(args),
+        "code_fix" => fix(args),
         "jass_natives" => natives(args),
         "jass_build" => build(args),
         "jass_rename" => rename(args),
@@ -209,6 +218,39 @@ fn format(args: &Value) -> Result<Value, String> {
         crate::source::write(&path.to_string_lossy(), out)?;
     }
     Ok(json!({"file": path, "changed": changed.len(), "written": !changed.is_empty()}))
+}
+
+fn fix(args: &Value) -> Result<Value, String> {
+    let path = PathBuf::from(arg_str(args, "path")?);
+    let path = std::path::absolute(&path).unwrap_or(path);
+    let (ws, _) = workspace(args)?;
+    let id = path.to_string_lossy().into_owned();
+    let (doc, _) = ws.file(&id).ok_or(format!("{}: not a file of its project's", path.display()))?;
+    if doc.language != wc3_server::document::Language::Jass {
+        return Err(format!("{}: not JASS (.j .ai)", path.display()));
+    }
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let answer = wc3_server::fix::fix(&ws, &id);
+    let mut files = Vec::new();
+    for l in &answer.locations {
+        let (doc, _) = ws.file(&l.id).ok_or(format!("{}: gone", l.id))?;
+        // Written back as read: UTF-8 only (another encoding would change).
+        let bytes = std::fs::read(&l.id).map_err(|e| format!("{}: {e}", l.id))?;
+        if String::from_utf8(bytes).is_err() {
+            return Err(format!("{}: not UTF-8; it would be written back in another encoding", l.id));
+        }
+        let lines: Vec<&str> = parser_rs::lines::split_inclusive(&doc.text).collect();
+        let (from, to) = (l.range.start.line as usize, (l.range.end.line as usize).min(lines.len()));
+        let text = format!("{}{}{}", lines[..from].concat(), l.name, lines[to..].concat());
+        let fixed = wc3_server::fix::fixed(doc, ws.settings(&l.id));
+        let counts: serde_json::Map<String, Value> = fixed.counts.iter().map(|(n, c)| (n.to_string(), json!(c))).collect();
+        files.push(json!({"file": l.id, "lines": [from + 1, to], "counts": counts}));
+        if !dry_run {
+            crate::source::write(&l.id, text)?;
+        }
+    }
+    let said: Value = serde_json::from_str(&answer.text).unwrap_or(json!({}));
+    Ok(json!({"files": files, "counts": said.get("counts").cloned().unwrap_or(json!({})), "written": !dry_run && !files.is_empty()}))
 }
 
 /// The project's workspace, loaded as the editor loads it, and its root.

@@ -35,7 +35,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `fdf.rs`, `txt2.rs` | `fdf_frames`; `txt2_syntax` `txt2_check` `txt2_outline` `txt2_get` `txt2_html` |
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` |
-  | `code.rs`, `nav.rs` | `code_check` `code_format` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
+  | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
   `cargo test`. Claude Code: wc3-rs's `.mcp.json` runs
@@ -436,6 +436,7 @@ what VS Code shows.
 | tool         | does |
 |--------------|------|
 | `code_check` | every problem of a project's code (JASS, Zinc, Lua, AngelScript): parse errors, lint with the project's `[lint]`, and each JASS name and type checked against the whole project and the game's scripts it runs with (`unknown-name`, `argument-count`, `type-mismatch`, `array-access`, `constant-assignment`), so a problem between files shows; one file's only, errors only, a limit |
+| `code_fix` | a JASS file fixed as the editor's Fix button does (`wc3_server::fix`): a source with the code it goes with, a map's `war3map.j` alone and strict; the project's `[fix]` and lint respected; written back (UTF-8 files only), or with `dry_run` the files, their lines and each fix's count |
 | `code_format` | a file formatted as the editor does (JASS and vJASS in the project's dialect, Zinc, AngelScript): each line moved to its level, none added or removed; written back, or with `dry_run` the lines shown; `indent`, a range of lines |
 | `jass_rename`  | renames a symbol of a project's code everywhere it means it, as the editor's rename does (the wc3-rs server's `rename`, in process): every file of the project, a map's custom script (`war3map.wct`, written back as its bytes) and scripts inside maps too (not a map's `war3map.j`: an earlier build's, strict JASS, apart), scopes and shadowing respected; refused with the reason and nothing written (a native or the game's, declared nowhere, a member of several structs, a bad or taken name, a map that can't be written, a file that isn't UTF-8; a trigger's `InitTrig_`: the trigger is renamed instead); a map's `war3map.j` is renamed in alone (a hotfix: a name only there, or `file` naming it), never along with the project's code, its copy of a source's name staying till the next build; `file`/`line` pick a declaration when several have the name; `dry_run` |
 | `jass_build`   | builds JASS files (or a folder's) into one script the game reads, with `wc3-build`: this toolchain's JASS made the game's, `main` and `config` merged, globals and functions sorted (a cycle through `TriggerEvaluate`), locals to the top; with `uglify`, shorter names (everything the game doesn't need as it is renamed `a`, `b` ...); written to `out` or given back; errors with their file and line |

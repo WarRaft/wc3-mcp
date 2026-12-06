@@ -232,3 +232,24 @@ fn a_file_formatted() {
     assert!(call("code_format", &json!({"path": dir.join("a.txt")})).unwrap().unwrap_err().contains("not JASS"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_file_fixed_with_the_code_it_goes_with() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-fix-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("wc3.bni"), "[code]\nsources=src\n").unwrap();
+    let a = dir.join("src").join("a.j");
+    let b = dir.join("src").join("b.j");
+    std::fs::write(&a, "function A takes nothing returns nothing\n    if (true) then\n    endif\nendfunction\n").unwrap();
+    std::fs::write(&b, "function B takes nothing returns nothing\n    call A()\nendfunction\n").unwrap();
+    let r = call("code_fix", &json!({"path": a, "dry_run": true})).unwrap().unwrap();
+    assert_eq!(r["files"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(r["written"], false);
+    assert!(std::fs::read_to_string(&a).unwrap().contains("(true)"));
+    let r = call("code_fix", &json!({"path": a})).unwrap().unwrap();
+    assert_eq!(r["written"], true, "{r}");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "function A\n    if true then\n    endif\nendfunction\n");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "function B\n    A()\nendfunction\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
