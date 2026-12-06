@@ -64,6 +64,9 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     assert!(d.join("root/Units/a.slk").exists());
     let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
     assert!(text.contains("[map]\nroot=root\n") && !text.contains("root=map.w3x") && text.matches("root=root").count() == 1, "{text}");
+    // Emptied: removed, its copy in .backup/ first.
+    assert!(!map.exists() && d.join(".backup/map.w3x").exists(), "{r}");
+    std::fs::copy(d.join(".backup/map.w3x"), &map).unwrap();
     // No folder root: root/ made, root=root right under the map, or under
     // its (listfile) over it; root/ has files: `overwrite`.
     std::fs::write(d.join("(listfile)"), "war3map.j\r\n").unwrap();
@@ -73,7 +76,10 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     let r = run("map_to_folder", json!({"map": map, "overwrite": true})).unwrap();
     assert_eq!(r["root"].as_str(), Some("root"));
     let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
-    assert!(!text.contains("root=map.w3x") && text.matches("root=root").count() == 1, "{text}");
+    assert_eq!(text, "[map]\nroot=root\n");
+    // The emptied map's (listfile) gone with it.
+    assert!(!d.join("(listfile)").exists() && !map.exists() && d.join(".backup/map (2).w3x").exists(), "{r}");
+    std::fs::copy(d.join(".backup/map.w3x"), &map).unwrap();
     assert!(run("project_new", json!({"folder": d.join("x"), "map": map})).unwrap_err().contains("isn't in"));
     let _ = std::fs::remove_dir_all(&d);
 }

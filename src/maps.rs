@@ -257,6 +257,18 @@ fn map_to_folder(args: &Value) -> Result<Value, String> {
     let over = folder_over(&map);
     let folder = args.get("folder").and_then(Value::as_str).map(PathBuf::from).or_else(|| over.clone()).unwrap_or_else(|| map.with_extension(""));
     let overwrite = args.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
+    let busy = std::fs::read_dir(&folder).map(|mut d| d.next().is_some()).unwrap_or(false);
+    if busy && !overwrite {
+        return Err(format!("{} has files: `overwrite` to write over them", folder.display()));
+    }
+    // In a project, the map as it was first: in .backup/.
+    let manifest = wc3_server::project::find_manifest(&map);
+    let backup = match &manifest {
+        Some(m) => Some(back_up(m.parent().unwrap_or(Path::new("")), &map)?),
+        None => None,
+    };
+    // Its (listfile) root over it (read before the map's line changes).
+    let listfile = manifest.as_ref().and_then(|_| listfile_over(&map));
     let done = match wc3_server::mapfs::MapFs::default().extract(&map, &folder, overwrite) {
         Err(wc3_server::mapfs::FsError::Exists) => return Err(format!("{} has files: `overwrite` to write over them", folder.display())),
         other => fs_json(other)?,
@@ -292,7 +304,80 @@ fn map_to_folder(args: &Value) -> Result<Value, String> {
             root = json!(rel(&folder));
         }
     }
-    Ok(json!({"folder": folder, "written": done["written"], "unnamed": unnamed, "root": root, "map": if unnamed > 0 { "kept: its files without a name stay only in it" } else { "every file named: it can be deleted" }}))
+    // The names taken out leave its (listfile); emptied (or the map
+    // emptied), it goes with its root=. An emptied map goes too (its copy
+    // in .backup/).
+    let mut listfile_gone = false;
+    if let (Some(file), Some(manifest)) = (&listfile, &manifest) {
+        let taken: std::collections::HashSet<String> = done["taken"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|n| n.to_ascii_lowercase().replace('/', "\\")).collect();
+        let text = std::fs::read(file).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+        let left: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty() && !taken.contains(&l.to_ascii_lowercase().replace('/', "\\"))).collect();
+        if unnamed > 0 && !left.is_empty() {
+            std::fs::write(file, left.join("\r\n") + "\r\n").map_err(|e| e.to_string())?;
+        } else {
+            drop_root(manifest, file)?;
+            std::fs::remove_file(file).map_err(|e| e.to_string())?;
+            listfile_gone = true;
+        }
+    }
+    let map_gone = unnamed == 0 && backup.is_some();
+    if map_gone {
+        std::fs::remove_file(&map).map_err(|e| e.to_string())?;
+    }
+    Ok(json!({
+        "folder": folder, "written": done["written"], "unnamed": unnamed, "root": root, "backup": backup,
+        "listfile": listfile.map(|f| if listfile_gone { json!("removed: emptied") } else { json!(f) }),
+        "map": if unnamed > 0 { "kept: the files written taken out of it, those without a name stay" } else if map_gone { "emptied: removed (its copy in .backup/)" } else { "every file named: it can be deleted" },
+    }))
+}
+
+/// A copy of `map` in the project's `.backup/` (`Map (2).w3x` when taken),
+/// `.backup/` in its `.gitignore`.
+fn back_up(project: &Path, map: &Path) -> Result<PathBuf, String> {
+    let dir = project.join(BACKUP);
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = map.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let ext = map.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut to = dir.join(format!("{stem}{ext}"));
+    let mut n = 2;
+    while to.exists() {
+        to = dir.join(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    std::fs::copy(map, &to).map_err(|e| e.to_string())?;
+    ignore(project, &[format!("{BACKUP}/")]).map_err(|e| e.to_string())?;
+    Ok(to)
+}
+
+/// The map's `(listfile)` root: a file root of that name right over it,
+/// before any folder root.
+fn listfile_over(map: &Path) -> Option<PathBuf> {
+    let manifest = wc3_server::project::find_manifest(map)?;
+    let (p, _) = wc3_server::project::load(manifest.parent()?, &std::fs::read_to_string(&manifest).ok()?);
+    let map = wc3_server::project::normalize(map);
+    let i = p.roots.iter().position(|r| *r == map)?;
+    p.roots[i + 1..]
+        .iter()
+        .take_while(|r| r.is_file() && !wc3_server::map::is_map_name(r))
+        .find(|r| r.file_name().is_some_and(|n| n.eq_ignore_ascii_case("(listfile)")))
+        .cloned()
+}
+
+/// The root `root`'s `root=` line taken out of `manifest`.
+fn drop_root(manifest: &Path, root: &Path) -> Result<(), String> {
+    let project = manifest.parent().unwrap_or(Path::new(""));
+    let src = std::fs::read_to_string(manifest).map_err(|e| e.to_string())?;
+    let root = wc3_server::project::normalize(root);
+    let mut gone = false;
+    let lines: Vec<&str> = src
+        .lines()
+        .filter(|line| {
+            let hit = !gone && line.trim().strip_prefix("root").map(str::trim_start).and_then(|r| r.strip_prefix('=')).is_some_and(|v| wc3_server::project::resolve(project, v.trim().trim_matches('"')) == root);
+            gone |= hit;
+            !hit
+        })
+        .collect();
+    std::fs::write(manifest, lines.join("\n") + "\n").map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
