@@ -38,8 +38,8 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `code.rs`, `nav.rs` | `code_check` `code_format` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
-  `cargo test`. Claude Code: wc3-rs's `.mcp.json` registers
-  `../wc3-mcp/target/release/wc3-mcp`; elsewhere `claude mcp add wc3 --
+  `cargo test`. Claude Code: wc3-rs's `.mcp.json` runs
+  `extension/bin/wc3-macos mcp`; elsewhere `claude mcp add wc3 --
   <path>`. VS Code: the WC3 extension ships it (`wc3-rs/server/build.sh`
   into `bin/`) as the **WC3** MCP server in the first workspace folder.
 
