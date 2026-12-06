@@ -151,16 +151,7 @@ fn project_new(args: &Value) -> Result<Value, String> {
                 return Err(format!("{} is there already: the project's map would be it", folder.join(&base).display()));
             }
             // The original kept as it was; the project's own copy the lowest root.
-            let backups = folder.join(BACKUP);
-            std::fs::create_dir_all(&backups).map_err(io)?;
-            let stem = map.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let mut backup = backups.join(&name);
-            let mut n = 2;
-            while backup.exists() {
-                backup = backups.join(format!("{stem} ({n}).{ext}"));
-                n += 1;
-            }
-            std::fs::copy(map, &backup).map_err(io)?;
+            let backup = back_up(&folder, map, false)?;
             if !same {
                 std::fs::rename(map, folder.join(&base)).map_err(io)?;
             }
@@ -264,7 +255,7 @@ fn map_to_folder(args: &Value) -> Result<Value, String> {
     // In a project, the map as it was first: in .backup/.
     let manifest = wc3_server::project::find_manifest(&map);
     let backup = match &manifest {
-        Some(m) => Some(back_up(m.parent().unwrap_or(Path::new("")), &map)?),
+        Some(m) => Some(back_up(m.parent().unwrap_or(Path::new("")), &map, true)?),
         None => None,
     };
     // Its (listfile) root over it (read before the map's line changes).
@@ -331,21 +322,26 @@ fn map_to_folder(args: &Value) -> Result<Value, String> {
     }))
 }
 
-/// A copy of `map` in the project's `.backup/` (`Map (2).w3x` when taken),
-/// `.backup/` in its `.gitignore`.
-fn back_up(project: &Path, map: &Path) -> Result<PathBuf, String> {
+/// A copy of `map` in the project's `.backup/`, named by when it was
+/// made: `YYYY-MM-DD_HH:MM:SS_<its name>` (local time; on Windows, which
+/// takes no `:` in a name, `HH-MM-SS`), ` (2)` ... when the second is
+/// taken; `.backup/` in its `.gitignore` (`ignored`), as the editor does.
+fn back_up(project: &Path, map: &Path, ignored: bool) -> Result<PathBuf, String> {
     let dir = project.join(BACKUP);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format(if cfg!(windows) { "%Y-%m-%d_%H-%M-%S" } else { "%Y-%m-%d_%H:%M:%S" }).to_string();
     let stem = map.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let ext = map.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    let mut to = dir.join(format!("{stem}{ext}"));
+    let mut to = dir.join(format!("{stamp}_{stem}{ext}"));
     let mut n = 2;
     while to.exists() {
-        to = dir.join(format!("{stem} ({n}){ext}"));
+        to = dir.join(format!("{stamp}_{stem} ({n}){ext}"));
         n += 1;
     }
     std::fs::copy(map, &to).map_err(|e| e.to_string())?;
-    ignore(project, &[format!("{BACKUP}/")]).map_err(|e| e.to_string())?;
+    if ignored {
+        ignore(project, &[format!("{BACKUP}/")]).map_err(|e| e.to_string())?;
+    }
     Ok(to)
 }
 

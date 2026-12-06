@@ -48,11 +48,15 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     let map = d.join("Hero.w3x");
     crate::mpq::call("mpq_create", &json!({"archive": map, "dir": src})).unwrap().unwrap();
     let r = run("project_new", json!({"folder": d, "map": map})).unwrap();
-    assert_eq!(r["made"], json!(["wc3.bni", "map.w3x", ".backup/Hero.w3x", "root/"]));
-    assert!(!map.exists() && d.join(".backup/Hero.w3x").exists());
+    // The original in .backup/ as YYYY-MM-DD_HH:MM:SS_Hero.w3x.
+    let kept = r["made"][2].as_str().unwrap().to_string();
+    let stamped = |s: &str, name: &str| s.len() == 20 + name.len() && s.as_bytes()[4] == b'-' && s.as_bytes()[10] == b'_' && s.as_bytes()[13] == b':' && s.ends_with(&format!("_{name}"));
+    assert!(kept.strip_prefix(".backup/").is_some_and(|k| stamped(k, "Hero.w3x")), "{kept}");
+    assert_eq!(r["made"], json!(["wc3.bni", "map.w3x", kept, "root/"]));
+    assert!(!map.exists() && d.join(&kept).exists());
     assert!(std::fs::read_to_string(d.join("wc3.bni")).unwrap().contains("[map]\nroot=map.w3x\nroot=root\n"));
     assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), ".DS_Store\nbuild/\n.wc3/\n.backup/\n");
-    assert!(run("project_new", json!({"folder": d.join(".backup"), "map": d.join(".backup/Hero.w3x")})).unwrap_err().contains("backup"));
+    assert!(run("project_new", json!({"folder": d.join(".backup"), "map": d.join(&kept)})).unwrap_err().contains("backup"));
     let map = d.join("map.w3x");
     let info = run("map_info", json!({"map": map})).unwrap();
     assert_eq!((info["files"].as_u64(), info["unnamed"].as_u64()), (Some(2), Some(0)));
@@ -65,8 +69,9 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
     assert!(text.contains("[map]\nroot=root\n") && !text.contains("root=map.w3x") && text.matches("root=root").count() == 1, "{text}");
     // Emptied: removed, its copy in .backup/ first.
-    assert!(!map.exists() && d.join(".backup/map.w3x").exists(), "{r}");
-    std::fs::copy(d.join(".backup/map.w3x"), &map).unwrap();
+    let backup = PathBuf::from(r["backup"].as_str().unwrap());
+    assert!(!map.exists() && backup.exists() && stamped(&backup.file_name().unwrap().to_string_lossy(), "map.w3x"), "{r}");
+    std::fs::copy(&backup, &map).unwrap();
     // No folder root: root/ made, root=root right under the map, or under
     // its (listfile) over it; root/ has files: `overwrite`.
     std::fs::write(d.join("(listfile)"), "war3map.j\r\n").unwrap();
@@ -78,8 +83,8 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
     assert_eq!(text, "[map]\nroot=root\n");
     // The emptied map's (listfile) gone with it.
-    assert!(!d.join("(listfile)").exists() && !map.exists() && d.join(".backup/map (2).w3x").exists(), "{r}");
-    std::fs::copy(d.join(".backup/map.w3x"), &map).unwrap();
+    assert!(!d.join("(listfile)").exists() && !map.exists() && PathBuf::from(r["backup"].as_str().unwrap()).exists(), "{r}");
+    std::fs::copy(&backup, &map).unwrap();
     assert!(run("project_new", json!({"folder": d.join("x"), "map": map})).unwrap_err().contains("isn't in"));
     let _ = std::fs::remove_dir_all(&d);
 }

@@ -58,3 +58,4 @@ sha2 = "0.10"
 md-5 = "0.10"
 # Keys in insertion order: a row's columns stay in the table's order.
 serde_json = { version = "1.0.145", features = ["preserve_order"] }
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
