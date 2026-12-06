@@ -1,16 +1,72 @@
 # wc3-mcp
 
-An [MCP](https://modelcontextprotocol.io) server for Warcraft III's files,
-for an AI assistant (Claude Code and others) to read, query and edit them.
-It speaks JSON-RPC 2.0 over stdio, one message per line, and is built on
-the same crates as the [`wc3-rs`](../wc3-rs) editor:
-[`slk-rs`](../slk-rs) for SLK tables, [`storm-rs`](../storm-rs) for MPQ
-archives and maps, [`w3abdhqtu-rs`](../w3abdhqtu-rs) for object data,
-[`wts-rs`](../wts-rs) for string tables, [`w3c-rs`](../w3c-rs) for
-cameras, [`w3r-rs`](../w3r-rs) for regions, [`w3s-rs`](../w3s-rs) for sounds, [`wpm-rs`](../wpm-rs) for pathing, [`w3e-rs`](../w3e-rs) for
-terrain, [`w3i-rs`](../w3i-rs) for map info.
+An [MCP](https://modelcontextprotocol.io) server for Warcraft III's files
+(JSON-RPC 2.0 over stdio, a message per line), for an AI assistant to
+read, query and edit them. Built on the same crates as the
+[wc3-rs](../wc3-rs) editor, and on its server as a library
+(`wc3_server`: workspace, symbol index, rename, analysis, metadata), so
+the editor and the model see the same thing. The `wc3` binary ships it as
+`wc3 mcp`.
 
-## Tools
+## At a glance
+
+- **Code:** `src/rpc.rs` (`initialize`, `ping`, `tools/list`,
+  `tools/call`), `src/source.rs` (a file from disk or inside an archive;
+  the layers a call reads the game through); one module per family, each tool's schema and description in it:
+
+  | module | tools |
+  |---|---|
+  | `slk.rs` | `slk_info` `slk_read` `slk_get` `slk_set` `slk_lint` |
+  | `mpq.rs` | `mpq_info` `mpq_list` `mpq_read` `mpq_extract` `mpq_verify` `mpq_create` `mpq_add` `mpq_remove` `mpq_rename` |
+  | `casc.rs` | `casc_list` `casc_read` |
+  | `obj.rs`, `objects.rs` | `obj_list` `obj_get` `obj_text` `obj_check` `obj_set` `obj_new` `obj_delete`; `obj_values` `obj_find` |
+  | `w3o.rs` | `w3o_info` `w3o_split` `w3o_join` |
+  | `wts.rs` | `wts_list` `wts_get` `wts_resolve` `wts_set` `wts_lint` |
+  | `w3c.rs`, `w3r.rs`, `w3s.rs` | `w3c_*`, `w3r_*`, `w3s_*`: `list` `set` `new` `delete` |
+  | `wpm.rs` | `wpm_info` `wpm_image` `wpm_cells` `wpm_set` |
+  | `w3e.rs` | `w3e_info` `w3e_image` `w3e_brush` `w3e_tiles` `w3e_points` `w3e_set` `map_resize` `map_derive` |
+  | `w3i.rs`, `wai.rs`, `w3g.rs`, `wct.rs` | `w3i_text` `w3i_write`; `wai_text` `wai_script` `wai_write`; `w3g_text` `w3g_write`; `wct_text` `wct_write` |
+  | `imp.rs`, `mmp.rs`, `shd.rs` | `imp_list` `imp_text` `imp_write`; `mmp_list` `mmp_text` `mmp_write`; `shd_image` |
+  | `doo.rs` | `doo_list` `doo_get` `doo_set` `doo_new` `doo_delete` |
+  | `wtg.rs` | `wtg_list` `wtg_get` `wtg_set` `wtg_new` `wtg_delete` `wtg_text` `wtg_write` |
+  | `trg.rs` | `trg_extract` `trg_list` `trg_read` `trg_check` `trg_jass` `trg_functions` `trg_types` `trg_write` `trg_rename` `trg_variable` |
+  | `files.rs` | `game_read` `game_find` `game_missing` |
+  | `blp.rs`, `image.rs` | `blp_image` `blp_write`; `image_edit` `image_grid_cut` `image_rmbg` `rmbg_models` `rmbg_download` `icon_sets` `icon_preview` `mdx_frames` |
+  | `fdf.rs`, `txt2.rs` | `fdf_frames`; `txt2_syntax` `txt2_check` `txt2_outline` `txt2_get` `txt2_html` |
+  | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
+  | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` |
+  | `code.rs`, `nav.rs` | `code_check` `code_format` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
+
+- **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
+  `cargo test`. Claude Code: wc3-rs's `.mcp.json` registers
+  `../wc3-mcp/target/release/wc3-mcp`; elsewhere `claude mcp add wc3 --
+  <path>`. VS Code: the WC3 extension ships it (`wc3-rs/server/build.sh`
+  into `bin/`) as the **WC3** MCP server in the first workspace folder.
+
+## Rules
+
+- **Answers are compact JSON;** a tool's failure is a result with
+  `isError` and the reason, so the model reads what went wrong.
+- **Writing is to files on disk only** (reading also from inside an
+  archive: `path` the name inside, `archive` the archive).
+- **Rows and columns count from 1.**
+- **Code tools use the editor's project model** (one truth: the same
+  diagnostics, rename, format as the editor). A model asks for a rename
+  (`jass_rename`) rather than editing names by hand.
+- **The game's files: `game`, `roots`, or the project's.** Tools that show
+the game's names or check against its data (`UI\TriggerData.txt`, the
+metadata tables) look files up through layers: `game` (the game's
+folders, lowest first) and `roots` (the map's roots over them). Each one
+a call leaves out comes from the project of the file the tool works on
+(the nearest `wc3.bni` above `archive`, `path`, `file` or `dir`, or the
+one `project` names), the way the editor reads that file: a map the
+project doesn't make its map is read alone over the game
+(`wc3_server::game::Lookup::for_file`). Given ones win, so `"roots": []`
+reads without the project's roots. A message that a file is missing
+says where it was looked for.
+
+
+## Reference: SLK tables
 
 Rows and columns count from 1. Row 1 holds the field names in the game's
 tables, so a column is named by its field (`goldcost`), its letter (`H`) or
@@ -36,18 +92,6 @@ keeps holding text, and `"quoted"` input is always text.
 Answers are compact JSON, a tool's failure a result with `isError` and the
 reason, so the model reads what went wrong.
 
-**The game's files: `game`, `roots`, or the project's.** Tools that show
-the game's names or check against its data (`UI\TriggerData.txt`, the
-metadata tables) look files up through layers: `game` (the game's
-folders, lowest first) and `roots` (the map's roots over them). Each one
-a call leaves out comes from the project of the file the tool works on
-(the nearest `wc3.bni` above `archive`, `path`, `file` or `dir`, or the
-one `project` names), the way the editor reads that file: a map the
-project doesn't make its map is read alone over the game
-(`wc3_server::game::Lookup::for_file`). Given ones win, so `"roots": []`
-reads without the project's roots. A message that a file is missing
-says where it was looked for.
-
 ```json
 {"name": "slk_read", "arguments": {
   "path": "Units/UnitBalance.slk",
@@ -57,7 +101,7 @@ says where it was looked for.
 → {"total":1,"offset":0,"rows":[{"row":10,"goldcost":135,"lumbercost":0,"HP":420}]}
 ```
 
-### MPQ archives and maps
+## Reference: MPQ archives and maps
 
 Archives (`.mpq`) and maps (`.w3x`, `.w3m`), with `storm-rs`. Names inside
 use `\` (`/` works too); masks are StormLib's, `*` and `?` in any case over
@@ -82,7 +126,7 @@ game's own list, say).
 
 A SLK table inside an archive is read with the `slk_*` tools and `archive`.
 
-### Object data
+## Reference: Object data
 
 A map's changes to the game's objects, with `w3abdhqtu-rs`: abilities
 (`war3map.w3a`), destructables (`.w3b`), doodads (`.w3d`), buffs (`.w3h`),
@@ -117,7 +161,7 @@ comes with its text from the map's string table: read from `archive` by
 itself, or from `strings`, a `war3map.wts` on disk. `obj_list`'s names are
 the text; `obj_get`'s fields keep the `value` and add the `text`.
 
-### String tables
+## Reference: String tables
 
 A map's `war3map.wts` (and `war3campaign.wts`), with `wts-rs`: the text
 object data, triggers and the map's info name as `TRIGSTR_<n>`. A table is
@@ -133,7 +177,7 @@ breaks.
 | `wts_set`     | writes, adds or removes (`null`) one string, changing only its lines |
 | `wts_lint`    | parse errors and lint warnings (a number defined twice) |
 
-### Cameras
+## Reference: Cameras
 
 A map's `war3map.w3c`, with `w3c-rs`: the cameras World Editor places,
 `gg_cam_<name>` in the script. Read from disk (`path`) or from inside a
@@ -153,7 +197,7 @@ says the layout and where it came from (`layout_from`).
 | `w3c_new`    | adds a camera, World Editor's defaults for what's left out; makes the file if there's none |
 | `w3c_delete` | removes a camera |
 
-### Regions
+## Reference: Regions
 
 A map's `war3map.w3r`, with `w3r-rs`: the regions World Editor places
 (`gg_rct_*` in the script). Read from disk (`path`) or from inside a map
@@ -172,7 +216,7 @@ Names and indexes stay unique, and the rectangle's left isn't past its
 right (nor bottom past top): a change that breaks one is refused,
 nothing written.
 
-### Sounds
+## Reference: Sounds
 
 A map's `war3map.w3s`, with `w3s-rs`: the sounds the Sound Editor
 defines (`gg_snd_*` in the script). Read from disk (`path`) or from
@@ -190,7 +234,7 @@ sound is named by its variable or its index in the file. A number may be
 Variables stay unique: a change that repeats one is refused, nothing
 written.
 
-### Pathing
+## Reference: Pathing
 
 A map's `war3map.wpm`, with `wpm-rs`: for every cell (four per terrain
 cell, 32 world units) whether units can walk, fly, build or sail there,
@@ -211,7 +255,7 @@ named by its bit or its name (`no walking`, `0x02`).
 then the PNG), so a model can look at the map. The PNG is written by
 `png.rs` (zlib from `flate2`).
 
-### Terrain
+## Reference: Terrain
 
 A map's `war3map.w3e`, with `w3e-rs`: its tilesets, and the grid of
 points with their height, water, ground texture, cliffs and flags. Read
@@ -231,7 +275,7 @@ per step.
 | `w3e_points` | the points of a region (4096 at most): world position, height (and from zero), water, texture (index and rawcode), ramp, blight, water, boundary, edge, variations, cliff level and texture |
 | `w3e_set`    | sets fields on every point of a region; a texture by index or rawcode from the ground list; values are checked against the file first |
 
-### AI editor's files
+## Reference: AI editor's files
 
 | Tool | What it does |
 |------|------|
@@ -239,7 +283,7 @@ per step.
 | `wai_script` | the AI script (`.ai`) World Editor's AI Editor exports of a `.wai`, made as it makes it (`wai_rs::script`: byte for byte as World Editor 1.26's exports but the date, UTC here); written to `out`, else given |
 | `wai_write` | that text written back as a `.wai` (a new one too), checked first |
 
-### Map info
+## Reference: Map info
 
 A map's `war3map.w3i` (the Scenario menu: name, author, description,
 camera bounds, flags, loading screen, fog, players, forces, upgrades,
@@ -253,7 +297,7 @@ map (`archive`; `war3map.w3i` by default), written on disk.
 | `w3i_text`  | the text form; the comment after a value says what it means |
 | `w3i_write` | writes the text form back; it's checked first, and every error comes back with its line, nothing written |
 
-### Imports, minimap icons, custom script, shadows
+## Reference: Imports, minimap icons, custom script, shadows
 
 Read from disk (`path`) or from inside a map (`archive`; the map's file
 by default), written on disk.
@@ -268,7 +312,7 @@ by default), written on disk.
 | `wct_text`, `wct_write` | `war3map.wct`, the custom script: the map's header code and each trigger's custom text after `// @wct` marker lines (`script: "lua"` for `--`), and back |
 | `shd_image` | `war3map.shd`, a picture (PNG) of where trees and buildings cast shadow; its size from `war3map.w3e` beside it |
 
-### Doodads and units
+## Reference: Doodads and units
 
 `war3map.doo` (doodads and destructables) and `war3mapUnits.doo` (units,
 buildings, items, start locations), with `doo-rs`; which one, the file's
@@ -285,7 +329,7 @@ file. A thing's text is the editor's: a `[doodad]` or `[unit]` section.
 | `doo_new`    | adds sections of text at the end |
 | `doo_delete` | removes some, by index |
 
-### Triggers
+## Reference: Triggers
 
 `war3map.wtg`, the GUI triggers, with `wtg-rs`. How many parameters each
 function takes is in World Editor's `UI\TriggerData.txt`, not the file:
@@ -306,7 +350,7 @@ the `war3map.wct` beside the file in step (a piece of code per trigger).
 | `wtg_delete` | removes triggers, and their pieces of `war3map.wct` |
 | `wtg_text`, `wtg_write` | the whole file as text, and back |
 
-### Trigger files
+## Reference: Trigger files
 
 Trigger files of their own (`.trg`), the source the
 [wc3-rs](../wc3-rs) editor keeps a map's triggers in: one trigger per
@@ -335,7 +379,7 @@ a second.
 | `trg_rename`    | renames a trigger; the references to it follow (`$gg_trg_...`, custom script, `.j`, by tokens); refused when another would be named alike |
 | `trg_variable`  | changes or deletes a variable: its uses renamed with it; what would break listed, done only with `confirm` |
 
-### The game's files
+## Reference: The game's files
 
 Through a project's layers (`game=` and the roots, the last found wins),
 or `game` and `roots`:
@@ -346,7 +390,7 @@ or `game` and `roots`:
 | `game_find`    | whether paths are there, where from and the name taken (with `kind`); or with `mask` (`*`, `?`, any case) the names the layers know, paged |
 | `game_missing` | the paths a map names that neither its files nor the game's have: object data models, icons, textures (a doodad's or destructable's model of variations its first, `Name0`), the sounds' files, the script's string literals with a resource's extension; each with where it's named |
 
-### Textures
+## Reference: Textures
 
 | Tool        | What it does |
 |-------------|------|
@@ -366,13 +410,13 @@ or `game` and `roots`:
 | `icon_sets` | a project's icon sets: the built-in ones and its own, their parameters and variants |
 | `icon_preview` | a picture made into icons by a set (given, else its `.bni`, else `[icons] set=`): each variant as a picture, with its path in the map |
 
-### Frame files
+## Reference: Frame files
 
 | Tool         | What it does |
 |--------------|------|
 | `fdf_frames` | a frame file's frames as a tree (kind, type, name, what it inherits, `WITHCHILDREN`, line), from disk or a map; or with `name` a frame in every `.fdf` the layers have (the game's and the map's): its file, line, type, inheritance and text. Problems are `code_check`'s |
 
-### Projects
+## Reference: Projects
 
 A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 
@@ -383,7 +427,7 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 | `project_build` | builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
 
-### Code
+## Reference: Code
 
 The project's code checked as the editor checks it: the wc3-rs server's
 project model, loaded in process for the project, so what comes back is
@@ -400,7 +444,7 @@ what VS Code shows.
 | `code_references` | every place a symbol is used, its declarations among them, as Find All References finds them (by meaning, not text), with its line of code, counted by file; a native's uses in the project (the game's scripts' with `game`); a name declared more than once and matched by its name (a struct's member: what a value's struct is isn't known) says so; paged |
 | `code_symbols` | declarations: a file's, as the outline (`file`), or the project's by a part of the name, any case, the exact one first (`query`), by `kind`; parameters and locals with `locals`, the game's scripts with `game`, a build's `war3map.j` with `generated`; paged |
 
-### Object collections
+## Reference: Object collections
 
 `.w3o`, World Editor's Export All Object Data, with `w3o-rs`: every kind
 of object data in one file. The `obj_` tools work on each kind's file.
@@ -411,7 +455,7 @@ of object data in one file. The `obj_` tools work on each kind's file.
 | `w3o_split` | writes each kind's `war3map.w3?` to a folder |
 | `w3o_join`  | writes a `.w3o` from the object data in a folder or a map |
 
-### txt2
+## Reference: txt2
 
 XGM's markup (`.txt2` articles and resource pages), with `txt2-rs`. A
 text is a file on disk (`path`), one inside a map (`archive`), or the
@@ -426,7 +470,7 @@ at a time; changes are made to the file as to any text.
 | `txt2_get`     | one part's source, by title (exact, else the first containing it) or by the line it starts at; a heading's part runs to the next heading of its level |
 | `txt2_html`    | the HTML the editor's preview shows: a fragment, or a whole page (`page`), answered or written to `out` |
 
-### Models
+## Reference: Models
 
 Models (`.mdx`), with [`mdx-rs`](../mdx-rs): a model on disk (`path`),
 inside an archive or a map (`archive`), or by its name in the game's
@@ -440,88 +484,25 @@ files (through `game` and `roots`, the project's by default).
 | `mdx_export` | a model saved for other tools or the classic game: `gltf` (a `.glb`: geosets, materials with PNG textures, skeleton with attachments, skin, animations sampled 30 a second; what glTF can't say left out and said) or `classic` (a Reforged model as version 800, its textures beside it as BLP) or `reforged` (a classic model in Reforged's format, 1100, the legacy shader) |
 | `mdx_write` | a model from MDL: the whole text, or lines `from_line..to_line` of the model's text (as `mdx_text` numbers them) replaced, so a long model's part changes without all of it sent; an error at its line writes nothing |
 
-## JASS
 
-Built. These are the tools, and what the modules underneath are
-shaped for (jass-rs, the wc3-rs server):
+## Reference: code checking
 
-1. **Check a script**: syntax and semantics, as diagnostics: done
-   (`code_check`: an unknown function, variable or type, a call with the
-   wrong number of arguments, a value of the wrong type with the `handle`
-   tree from `common.j`, across the project's files).
-2. **Lint and bad patterns**, by the same rules and project settings
-   (`[lint]` in `wc3.bni`) the editor uses: done, in `code_check`.
-3. **List natives** (and `Blizzard.j`'s functions) from the project's
-   `game=` folders, with the comments written above them, where a
-   `common.j` (UjAPI's, say) has them: done, `jass_natives`.
-4. **Refactor**: rename a symbol everywhere it's used, scopes and
-   shadowing taken care of, so the model asks for a rename instead of
-   working out the language's rules itself: done, `jass_rename` (the
-   editor's rename, by the name and, when several declare it, its file
-   and line).
+`code_check` gives syntax and semantics (unknown function, variable or
+type; wrong argument count; wrong type by `common.j`'s `handle` tree;
+across the project's files) and lint by the project's `[lint]`;
+`jass_natives` lists natives and `Blizzard.j`'s functions from `game=`
+with their doc comments (UjAPI's `common.j` has them); `jass_rename` is
+the editor's rename (by name, plus file and line when several declare it).
+Two kinds of checking, because the build sorts functions around JASS's
+declare-before-call:
 
-Two kinds of checking, because the build sorts functions to get around
-JASS calling only functions declared above:
-
-- **strict**: `war3map.j` as the game reads it (the strict dialect:
-  the group `strict`'s rules are errors, `call-before-declaration`
-  among them; a `local` after a statement is to join it). A build's
-  `war3map.j`, a map's, its `.ai` and `.pld` are checked this way, by
-  itself: the game's files only, as the game has no imports. A builder
-  of one's own: `code_check`'s `strict` takes the files it glues, in
-  their order, and checks them as that one script, each problem at its
-  own file and line (`jass_rs::strict::check`).
-- **jass-vm**: the project's sources, in jass-vm, where those are
-  fine (the build orders functions; locals go anywhere). A project can
-  still turn `strict` on in `[lint]`; a tool can ask for either.
-
-The wc3-rs server is a library as well as a binary (`wc3_server`), and
-these tools use its project model in-process (workspace, symbol
-index, rename, analysis), so the editor and the model see the same thing.
-The object data tools already read the game's metadata through it.
-
-## Using it
-
-```sh
-cargo build --release   # target/release/wc3-mcp
-```
-
-Claude Code: the `wc3-rs` repository registers it in its `.mcp.json`, from
-`../wc3-mcp/target/release/wc3-mcp`. Elsewhere:
-
-```sh
-claude mcp add wc3 -- /path/to/wc3-mcp/target/release/wc3-mcp
-```
-
-VS Code: the WC3 extension ships it (`wc3-rs/server/build.sh` builds it
-for every platform into the extension's `bin/`) and registers it as the
-**WC3** MCP server, started in the first workspace folder.
-
-## Layout
-
-- `rpc.rs`: the protocol: `initialize`, `ping`, `tools/list`, `tools/call`;
-- `slk.rs`: the SLK tools;
-- `mpq.rs`: the MPQ tools;
-- `obj.rs`: the object data tools;
-- `wts.rs`: the string table tools;
-- `w3c.rs`: the camera tools;
-- `w3r.rs`: the region tools;
-- `w3s.rs`: the sound tools;
-- `wpm.rs`: the pathing tools; `png.rs`: PNG and base64 for pictures;
-- `w3e.rs`: the terrain tools;
-- `w3i.rs`: the map info tools;
-- `imp.rs`, `mmp.rs`, `wct.rs`, `shd.rs`: imports, minimap icons, custom script, shadows;
-- `doo.rs`: doodads and units placed; `wtg.rs`: triggers (`war3map.wtg`); `trg.rs`: trigger files (`.trg`); `w3o.rs`: object collections;
-- `txt2.rs`: txt2, XGM's markup;
-- `project.rs`: a project's settings (`wc3.bni`);
-- `source.rs`: reading a file from disk or from inside an archive; the layers a call reads the game's files through (given, or its project's).
-
-The game's metadata comes from the editor's server, used as a library
-(`wc3_server::objects::metadata`), so both read the game the same way.
-
-
-## Tests
-
-```sh
-cargo test
-```
+- **strict:** `war3map.j` as the game reads it (group `strict`'s rules are
+  errors, `call-before-declaration` among them; a `local` after a statement
+  is to join it). A build's or a map's `war3map.j`, its `.ai` and `.pld`,
+  checked alone with the game's files only (the game has no imports). A
+  builder of one's own: `code_check`'s `strict` takes the files it glues,
+  in order, as one script, each problem at its own file and line
+  (`jass_rs::strict::check`).
+- **jass-vm:** the project's sources (the build orders functions; locals
+  go anywhere). A project can still turn `strict` on in `[lint]`; a tool
+  can ask for either.
