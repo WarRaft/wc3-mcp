@@ -115,7 +115,8 @@ fn check(args: &Value) -> Result<Value, String> {
     ws.set_roots(vec![root.clone()]);
     let mut files = 0;
     let mut problems = Vec::new();
-    for msg in ws.take_reports() {
+    // (AngelScript's compiler's problems too: waited for.)
+    for msg in ws.take_reports_waiting() {
         let ServerMsg::File { id, diagnostics, .. } = msg else { continue };
         files += 1;
         if only.as_deref().is_some_and(|f| Path::new(&id) != f) {
