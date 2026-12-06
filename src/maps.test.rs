@@ -64,15 +64,16 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     assert!(d.join("root/Units/a.slk").exists());
     let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
     assert!(text.contains("[map]\nroot=root\n") && !text.contains("root=map.w3x") && text.matches("root=root").count() == 1, "{text}");
-    // A root of its own: a folder beside it of its name.
-    std::fs::write(d.join("wc3.bni"), "[map]\nroot=map.w3x\n").unwrap();
-    let r = run("map_to_folder", json!({"map": map})).unwrap();
-    assert_eq!(r["root"].as_str(), Some("map"));
-    assert!(d.join("map/Units/a.slk").exists());
-    // Again: the folder has files.
-    std::fs::write(d.join("wc3.bni"), "[map]\nroot=map.w3x\n").unwrap();
+    // No folder root: root/ made, root=root right under the map, or under
+    // its (listfile) over it; root/ has files: `overwrite`.
+    std::fs::write(d.join("(listfile)"), "war3map.j\r\n").unwrap();
+    std::fs::write(d.join("wc3.bni"), "[map]\nroot=map.w3x\nroot=\"(listfile)\"\n").unwrap();
     assert!(run("map_to_folder", json!({"map": map})).unwrap_err().contains("overwrite"));
-    assert!(run("map_to_folder", json!({"map": map, "overwrite": true})).is_ok());
+    assert_eq!(std::fs::read_to_string(d.join("wc3.bni")).unwrap(), "[map]\nroot=map.w3x\nroot=\"(listfile)\"\nroot=root\n");
+    let r = run("map_to_folder", json!({"map": map, "overwrite": true})).unwrap();
+    assert_eq!(r["root"].as_str(), Some("root"));
+    let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
+    assert!(!text.contains("root=map.w3x") && text.matches("root=root").count() == 1, "{text}");
     assert!(run("project_new", json!({"folder": d.join("x"), "map": map})).unwrap_err().contains("isn't in"));
     let _ = std::fs::remove_dir_all(&d);
 }

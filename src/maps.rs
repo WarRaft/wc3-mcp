@@ -226,20 +226,34 @@ fn map_names(args: &Value) -> Result<Value, String> {
     fs_json(wc3_server::mapfs::MapFs::default().restore_names(Path::new(map), flag("write"), flag("deep")))
 }
 
-/// The folder root right over the map (the next root after it, a folder), if any.
+/// The folder root over the map: the first root after it that's a folder
+/// (file roots, a `(listfile)`, between them passed over); with none, in a
+/// project, `root/` made and written right under the map (under the file
+/// roots right over it), as the editor's Convert to Folder does.
 fn folder_over(map: &Path) -> Option<PathBuf> {
     let manifest = wc3_server::project::find_manifest(map)?;
     let project = manifest.parent()?;
     let (p, _) = wc3_server::project::load(project, &std::fs::read_to_string(&manifest).ok()?);
     let map = wc3_server::project::normalize(map);
     let i = p.roots.iter().position(|r| *r == map)?;
-    p.roots.get(i + 1).filter(|r| !wc3_server::map::is_map_name(r)).cloned()
+    let is_file = |r: &PathBuf| r.is_file() && !wc3_server::map::is_map_name(r);
+    if let Some(over) = p.roots[i + 1..].iter().find(|r| !is_file(r) && !wc3_server::map::is_map_name(r)) {
+        return Some(over.clone());
+    }
+    let mut anchor = i;
+    while p.roots.get(anchor + 1).is_some_and(is_file) {
+        anchor += 1;
+    }
+    let folder = project.join("root");
+    wc3_server::project::add_root_after(&p, &p.roots[anchor], &folder).ok()?;
+    std::fs::create_dir_all(&folder).ok()?;
+    Some(folder)
 }
 
 fn map_to_folder(args: &Value) -> Result<Value, String> {
     let map = PathBuf::from(crate::source::arg_str(args, "map")?);
-    // Into the folder root over it (a project made of a map: root/), else
-    // a folder beside it of its name.
+    // Into the folder root over it (root/ made when it has none), else,
+    // outside a project, a folder beside it of its name.
     let over = folder_over(&map);
     let folder = args.get("folder").and_then(Value::as_str).map(PathBuf::from).or_else(|| over.clone()).unwrap_or_else(|| map.with_extension(""));
     let overwrite = args.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
