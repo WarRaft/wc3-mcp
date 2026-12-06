@@ -23,10 +23,10 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "project_new",
-            "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]), and its folders. Empty: map/ (the map's root: map_new makes its files), src/, icons/, a .gitignore of build/ and .wc3/. With `map` (a .w3x/.w3m in the folder): that map its root (map_to_folder makes it a folder after). A folder that's a project already is an error.",
+            "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]) and root/, its root (map_new makes a map's files there). With `map` (a .w3x/.w3m in the folder): the map as it was kept in .backup/, the project's own copy map.w3x (map.w3m) the lowest root, root/ over it (map_to_folder takes its files out into root/). .gitignore made or the lines it lacks added: .DS_Store, build/, .wc3/; with a map .backup/, and map.w3x itself over 90 MB. A folder that's a project already, a map in .backup/, a game folder that isn't one: errors.",
             "inputSchema": {"type": "object", "properties": {
                 "folder": {"type": "string", "description": "The project's folder (made when missing)"},
-                "game": {"type": "string", "description": "The game's folder (Warcraft III 1.26, a Reforged install, UjAPI); left out, a comment says where it goes"},
+                "game": {"type": "string", "description": "The game's folder (Warcraft III 1.26, a Reforged install, UjAPI: War3.mpq, War3x.mpq, War3Patch.mpq or .build.info in it); left out, a comment says where it goes"},
                 "map": {"type": "string", "description": "A map in the folder to make the project of"},
             }, "required": ["folder"]},
         },
@@ -86,12 +86,40 @@ fn value(v: &str) -> String {
 }
 
 /// `wc3.bni`'s text, the template filled.
-pub fn manifest(game: Option<&str>, root: Option<&str>, code: Option<&str>, icons: bool) -> String {
+pub fn manifest(game: Option<&str>, roots: &[&str], code: Option<&str>, icons: bool) -> String {
+    let roots = if roots.is_empty() { "// root=root".to_string() } else { roots.iter().map(|r| format!("root={}", value(r))).collect::<Vec<_>>().join("\n") };
     TEMPLATE
         .replace("{game}", &game.map_or("// game=\"C:/Games/Warcraft III\"".into(), |g| format!("game={}", value(g))))
-        .replace("{root}", &root.map_or("// root=map".into(), |r| format!("root={}", value(r))))
+        .replace("{root}", &roots)
         .replace("{code}", &code.map_or("// sources=src".into(), |c| format!("sources={}", value(c))))
         .replace("{icons}", if icons { "source=icons" } else { "// source=icons" })
+}
+
+/// The project's folder root (the map's files).
+const ROOT: &str = "root";
+/// Where a map a project was made of is kept as it was.
+const BACKUP: &str = ".backup";
+/// Ours, out of version control.
+const IGNORED: [&str; 3] = [".DS_Store", "build/", ".wc3/"];
+/// A map this big stays out of version control (GitHub refuses over 100 MB).
+const BIG: u64 = 90 << 20;
+
+/// A game's folder: a Warcraft III install (its archives) or a Reforged one (CASC storage).
+pub fn is_game(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|d| d.flatten().any(|e| ["war3.mpq", "war3x.mpq", "war3patch.mpq", ".build.info"].contains(&e.file_name().to_string_lossy().to_lowercase().as_str())))
+}
+
+/// `.gitignore` made, or the lines it lacks added (its own kept).
+fn ignore(project: &Path, lines: &[String]) -> std::io::Result<()> {
+    let file = project.join(".gitignore");
+    let was = std::fs::read_to_string(&file).unwrap_or_default();
+    let has: std::collections::HashSet<&str> = was.lines().map(str::trim).collect();
+    let add: Vec<&String> = lines.iter().filter(|l| !has.contains(l.as_str())).collect();
+    if add.is_empty() && file.exists() {
+        return Ok(());
+    }
+    let sep = if !was.is_empty() && !was.ends_with('\n') { "\n" } else { "" };
+    std::fs::write(&file, format!("{was}{sep}{}", add.iter().map(|l| format!("{l}\n")).collect::<String>()))
 }
 
 fn project_new(args: &Value) -> Result<Value, String> {
@@ -101,31 +129,55 @@ fn project_new(args: &Value) -> Result<Value, String> {
         return Err(format!("{} is a project already", folder.display()));
     }
     let game = args.get("game").and_then(Value::as_str);
+    if let Some(g) = game.filter(|g| !is_game(Path::new(g))) {
+        return Err(format!("{g} isn't a game's folder: no War3.mpq, War3x.mpq, War3Patch.mpq (Warcraft III) nor .build.info (Reforged) in it"));
+    }
     let io = |e: std::io::Error| e.to_string();
-    std::fs::create_dir_all(&folder).map_err(io)?;
-    let made: Vec<&str> = match args.get("map").and_then(Value::as_str) {
+    let mut ignored: Vec<String> = IGNORED.iter().map(|s| s.to_string()).collect();
+    let (made, roots): (Vec<String>, Vec<String>) = match args.get("map").and_then(Value::as_str) {
         Some(map) => {
             let map = Path::new(map);
             let name = map.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("`map` has no name")?;
+            if map.parent().and_then(|p| p.file_name()).is_some_and(|n| n == BACKUP) {
+                return Err(format!("{} is a backup a project keeps as the map was", map.display()));
+            }
             if map.parent().map(|p| p.canonicalize().ok()) != Some(folder.canonicalize().ok()) {
                 return Err(format!("{} isn't in {}: a project's map is in its folder", map.display(), folder.display()));
             }
-            std::fs::write(&manifest_file, manifest(game, Some(&name), None, false)).map_err(io)?;
-            vec!["wc3.bni"]
-        }
-        None => {
-            for d in ["map", "src", "icons"] {
-                std::fs::create_dir_all(folder.join(d)).map_err(io)?;
+            let ext = map.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "w3x".into());
+            let base = format!("map.{ext}");
+            let same = name.to_lowercase() == base;
+            if !same && folder.join(&base).exists() {
+                return Err(format!("{} is there already: the project's map would be it", folder.join(&base).display()));
             }
-            std::fs::write(&manifest_file, manifest(game, Some("map"), Some("src"), true)).map_err(io)?;
-            vec!["wc3.bni", "map/", "src/", "icons/"]
+            // The original kept as it was; the project's own copy the lowest root.
+            let backups = folder.join(BACKUP);
+            std::fs::create_dir_all(&backups).map_err(io)?;
+            let stem = map.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut backup = backups.join(&name);
+            let mut n = 2;
+            while backup.exists() {
+                backup = backups.join(format!("{stem} ({n}).{ext}"));
+                n += 1;
+            }
+            std::fs::copy(map, &backup).map_err(io)?;
+            if !same {
+                std::fs::rename(map, folder.join(&base)).map_err(io)?;
+            }
+            ignored.push(format!("{BACKUP}/"));
+            if std::fs::metadata(&backup).map(|m| m.len()).unwrap_or(0) > BIG {
+                ignored.push(format!("/{base}"));
+            }
+            let kept = format!("{BACKUP}/{}", backup.file_name().unwrap_or_default().to_string_lossy());
+            (vec!["wc3.bni".into(), base.clone(), kept, format!("{ROOT}/")], vec![base, ROOT.into()])
         }
+        None => (vec!["wc3.bni".into(), format!("{ROOT}/")], vec![ROOT.into()]),
     };
-    let ignore = folder.join(".gitignore");
-    if !ignore.exists() {
-        std::fs::write(&ignore, "build/\n.wc3/\n").map_err(io)?;
-    }
-    Ok(json!({"project": folder, "made": made, "next": if args.get("map").is_some() { "map_to_folder to work on its files in a folder" } else { "map_new to make its map" }}))
+    std::fs::create_dir_all(folder.join(ROOT)).map_err(io)?;
+    let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
+    std::fs::write(&manifest_file, manifest(game, &roots, None, false)).map_err(io)?;
+    ignore(&folder, &ignored).map_err(io)?;
+    Ok(json!({"project": folder, "made": made, "next": if args.get("map").is_some() { "map_to_folder to take the map's files out into root/" } else { "map_new to make its map in root/" }}))
 }
 
 /// One of the project's roots, by `[map] root=`'s spelling or its path.
@@ -174,9 +226,22 @@ fn map_names(args: &Value) -> Result<Value, String> {
     fs_json(wc3_server::mapfs::MapFs::default().restore_names(Path::new(map), flag("write"), flag("deep")))
 }
 
+/// The folder root right over the map (the next root after it, a folder), if any.
+fn folder_over(map: &Path) -> Option<PathBuf> {
+    let manifest = wc3_server::project::find_manifest(map)?;
+    let project = manifest.parent()?;
+    let (p, _) = wc3_server::project::load(project, &std::fs::read_to_string(&manifest).ok()?);
+    let map = wc3_server::project::normalize(map);
+    let i = p.roots.iter().position(|r| *r == map)?;
+    p.roots.get(i + 1).filter(|r| !wc3_server::map::is_map_name(r)).cloned()
+}
+
 fn map_to_folder(args: &Value) -> Result<Value, String> {
     let map = PathBuf::from(crate::source::arg_str(args, "map")?);
-    let folder = args.get("folder").and_then(Value::as_str).map(PathBuf::from).unwrap_or_else(|| map.with_extension(""));
+    // Into the folder root over it (a project made of a map: root/), else
+    // a folder beside it of its name.
+    let over = folder_over(&map);
+    let folder = args.get("folder").and_then(Value::as_str).map(PathBuf::from).or_else(|| over.clone()).unwrap_or_else(|| map.with_extension(""));
     let overwrite = args.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
     let done = match wc3_server::mapfs::MapFs::default().extract(&map, &folder, overwrite) {
         Err(wc3_server::mapfs::FsError::Exists) => return Err(format!("{} has files: `overwrite` to write over them", folder.display())),
@@ -199,7 +264,10 @@ fn map_to_folder(args: &Value) -> Result<Value, String> {
                 if unnamed > 0 {
                     lines.push(line.to_string());
                 }
-                lines.push(format!("root={}", value(&rel(&folder))));
+                // A root already (the folder over it): not named again.
+                if over.as_ref() != Some(&wc3_server::project::normalize(&folder)) {
+                    lines.push(format!("root={}", value(&rel(&folder))));
+                }
                 replaced = true;
             } else {
                 lines.push(line.to_string());
