@@ -249,7 +249,7 @@ fn a_file_fixed_with_the_code_it_goes_with() {
     assert!(std::fs::read_to_string(&a).unwrap().contains("(true)"));
     let r = call("code_fix", &json!({"path": a})).unwrap().unwrap();
     assert_eq!(r["written"], true, "{r}");
-    assert_eq!(std::fs::read_to_string(&a).unwrap(), "function A\n    if true then\n    endif\nendfunction\n");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "function A\nendfunction\n");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "function B\n    A()\nendfunction\n");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -49,6 +49,17 @@ pub fn tools() -> Value {
             }, "required": ["path"]},
         },
         {
+            "name": "code_merge",
+            "description": "A deprotected map's script (war3map.j moved into the project's code, a non-strict file) has what a build makes again of the map's files written into its main and config (a protected map's World Editor functions inlined): this merges them back. `show`: two texts, as the editor's Merge button shows them: `left` the file's main and config with what they call of World Editor's (InitCustomTeams, CreateAllUnits, InitGlobals, InitTrig_* ...) put in, `right` main and config as World Editor's script would have them (the build's, made of the map's roots, and the file's own World Editor functions the build doesn't make, called in World Editor's order), put in the same way, so they compare line by line whatever the calls' order; `same` the left's lines (from 1) the right has too: duplicates to take out; `kept` the rest of the left's lines with their text. `apply`: the file with `left` put back (default: the left without every `same` line): its main, config and the functions the build makes taken out, the file's own World Editor functions whose lines were all taken out of main called again at its top, functions and globals added in `left` kept. Written back unless `dry_run`.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The JASS file with main and config (its project, the nearest wc3.bni above it, needs a map root=)"},
+                "action": {"type": "string", "enum": ["show", "apply"], "description": "show (default) or apply"},
+                "left": {"type": "string", "description": "apply: the merged left text (show's `left`, edited); default show's left without its `same` lines"},
+                "dry_run": {"type": "boolean", "description": "apply: give the new main and config, write nothing"},
+                "full": {"type": "boolean", "description": "show: give `right` and `left` whole (default: only `same` and `kept`, and each's line count)"},
+            }, "required": ["path"]},
+        },
+        {
             "name": "jass_rename",
             "description": "Renames a name of a project's code everywhere it means that symbol, as the editor's rename does: a function, global, local, parameter, type, struct, method, field, library, scope ... in every file of the project (JASS, vJASS, Zinc, Lua, AngelScript; the custom script inside a map too), shadowing and scopes respected. Refused, with why and nothing written, when it can't be done safely: a native or something of the game's scripts, a name declared nowhere in the project, a member declared in several structs, a new name that isn't a name or is already declared there, a map that can't be written. Give the current name; when several declarations have it (two functions' locals), `file` and `line` pick one. `dry_run` shows the edits without writing. Lines and columns from 1.",
             "inputSchema": {"type": "object", "properties": {
@@ -97,6 +108,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "code_check" => check(args),
         "code_format" => format(args),
         "code_fix" => fix(args),
+        "code_merge" => merge(args),
         "jass_natives" => natives(args),
         "jass_build" => build(args),
         "jass_rename" => rename(args),
@@ -251,6 +263,71 @@ fn fix(args: &Value) -> Result<Value, String> {
     }
     let said: Value = serde_json::from_str(&answer.text).unwrap_or(json!({}));
     Ok(json!({"files": files, "counts": said.get("counts").cloned().unwrap_or(json!({})), "written": !dry_run && !files.is_empty()}))
+}
+
+fn merge(args: &Value) -> Result<Value, String> {
+    let path = PathBuf::from(arg_str(args, "path")?);
+    let path = std::path::absolute(&path).unwrap_or(path);
+    let (ws, _) = workspace(args)?;
+    let id = path.to_string_lossy().into_owned();
+    ws.file(&id).ok_or(format!("{}: not a file of its project's", path.display()))?;
+    let (left, right) = ws.merge_views(&id)?;
+    let same = wc3_server::merge::same_lines(&left, &right);
+    match args.get("action").and_then(Value::as_str).unwrap_or("show") {
+        "show" => {
+            let set: std::collections::HashSet<usize> = same.iter().copied().collect();
+            let kept: Vec<Value> = left.lines().enumerate().skip(1).filter(|(k, l)| !set.contains(k) && !l.trim().is_empty()).map(|(k, l)| json!({"line": k + 1, "text": l})).collect();
+            let mut out = json!({"left_lines": left.lines().count(), "right_lines": right.lines().count(), "same": ranges(&same), "kept": kept});
+            if args.get("full").and_then(Value::as_bool).unwrap_or(false) {
+                out["left"] = json!(left);
+                out["right"] = json!(right);
+            }
+            Ok(out)
+        }
+        "apply" => {
+            let merged = match args.get("left").and_then(Value::as_str) {
+                Some(l) => l.to_string(),
+                None => wc3_server::merge::without_same(&left, &right),
+            };
+            let text = ws.merge_apply(&id, &merged)?;
+            let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+            let before = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            if !dry_run {
+                crate::source::write(&id, text.clone())?;
+            }
+            // What main and config are now.
+            let funcs: Vec<&str> = {
+                let mut out = Vec::new();
+                let mut inside = false;
+                for l in text.lines() {
+                    if l.starts_with("function main") || l.starts_with("function config") {
+                        inside = true;
+                    }
+                    if inside {
+                        out.push(l);
+                    }
+                    if inside && l.trim_start().starts_with("endfunction") {
+                        inside = false;
+                    }
+                }
+                out
+            };
+            Ok(json!({"lines_before": before.lines().count(), "lines_after": text.lines().count(), "main_and_config": funcs.join("\n"), "written": !dry_run}))
+        }
+        other => Err(format!("action {other}: show or apply")),
+    }
+}
+
+/// Lines (0-based) as runs from 1: `[[from, to] ...]`.
+fn ranges(lines: &[usize]) -> Vec<[usize; 2]> {
+    let mut out: Vec<[usize; 2]> = Vec::new();
+    for &l in lines {
+        match out.last_mut() {
+            Some(r) if r[1] == l => r[1] = l + 1,
+            _ => out.push([l + 1, l + 1]),
+        }
+    }
+    out
 }
 
 /// The project's workspace, loaded as the editor loads it, and its root.
