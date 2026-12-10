@@ -26,7 +26,7 @@ fn initialize_and_list() {
                 wts_list wts_get wts_resolve wts_set wts_lint \
                 w3c_list w3c_set w3c_new w3c_delete \
                 w3e_info w3e_image w3e_brush w3e_tiles map_resize map_derive w3e_points w3e_set w3i_text w3i_write w3r_list w3r_set w3r_new w3r_delete w3s_list w3s_set w3s_new w3s_delete wpm_info wpm_image wpm_cells wpm_set \
-                imp_list imp_text imp_write mmp_list mmp_text mmp_write w3g_text w3g_write wct_text wct_write shd_image \
+                imp_list imp_text imp_write mmp_list mmp_text mmp_write w3g_text w3g_write wct_text wct_write shd_image warraft_upload \
                 doo_list doo_get doo_set doo_new doo_delete wtg_list wtg_get wtg_set wtg_new wtg_delete wtg_text wtg_write \
                 trg_extract trg_list trg_read trg_check trg_jass trg_functions trg_types trg_write trg_rename trg_variable \
                 w3o_info w3o_split w3o_join txt2_syntax txt2_check txt2_outline txt2_get txt2_html mdx_info mdx_text mdx_edit mdx_write mdx_export project_info project_write project_build test_map code_check code_format code_fix code_merge jass_rename jass_build jass_natives code_definition code_references code_symbols";

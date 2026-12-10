@@ -53,7 +53,9 @@ casc-rs = { path = "../casc-rs" }
 # Background removal (image_rmbg): ONNX Runtime loaded at run time; the
 # runtime and the networks downloaded (rmbg_download), hashes checked.
 rmbg-rs = { path = "../rmbg-rs" }
-ureq = "2"
+ureq = { version = "2", features = ["json"] }
+# The sign-in's PKCE verifier and state (warraft.rs).
+getrandom = "0.3"
 sha2 = "0.10"
 md-5 = "0.10"
 # Keys in insertion order: a row's columns stay in the table's order.

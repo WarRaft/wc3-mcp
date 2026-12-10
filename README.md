@@ -36,6 +36,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
+  | `warraft.rs` | `warraft_upload` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
   `cargo test`. Claude Code: wc3-rs's `.mcp.json` runs
@@ -507,3 +508,19 @@ declare-before-call:
 - **jass-vm:** the project's sources (the build orders functions; locals
   go anywhere). A project can still turn `strict` on in `[lint]`; a tool
   can ask for either.
+
+## Reference: WarRaft
+
+`warraft_upload`: a model or a texture on disk uploaded to warraft.org's
+asset store as the user (`POST /api/files`, `X-As: asset`), as the VS
+Code extension's "Publish asset": `wc3_server::asset_upload::plan` gives
+the file and the files of its own a model names (what's named uploaded
+first, `X-Asset-Files` naming them), the game's left as written. Gives
+the files' ids and the `<files>` element; the post is made by the
+site's own MCP (`create_post`: this one reads the disk, the site's
+can't). Signing in: the site's OAuth (website-rs README "Assistants"),
+a client registered with a loopback address, the browser opened at
+`/oauth/authorize`, the code taken on 127.0.0.1 (5 minutes), PKCE S256;
+the token kept per site in the config folder's `wc3/warraft.json`
+(0600), signed in again once when the site refuses it. `site`: another
+site (one run locally).

@@ -18,6 +18,7 @@ mod mmp;
 mod w3g;
 mod wct;
 mod shd;
+mod warraft;
 mod doo;
 mod wtg;
 mod trg;

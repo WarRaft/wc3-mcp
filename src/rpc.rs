@@ -107,7 +107,9 @@ fn initialize(params: &Value) -> Value {
             a sticker's outline too; icon_sets and icon_preview for a project's icons (a picture in its icons folder and a .bni beside it make BTN, DISBTN ...). \
             Models (.mdx, .mdl): mdx_info for what's in one (geosets, materials, textures, sequences), mdx_text for it as MDL text, from disk, a map or the game's files. \
             txt2, XGM's markup (.txt2 articles): txt2_syntax before writing it, txt2_check, txt2_outline for \
-            the parts of a big article with their lines, txt2_get for one part's text, txt2_html for the page.",
+            the parts of a big article with their lines, txt2_get for one part's text, txt2_html for the page. \
+            WarRaft (warraft.org): warraft_upload uploads a model or a texture on disk to its asset store as the user \
+            (signed in once in their browser); the post is then made with the site's own MCP (create_post, <files> the ids).",
     })
 }
 
@@ -136,6 +138,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::w3g::call(name, &args))
         .or_else(|| crate::wct::call(name, &args))
         .or_else(|| crate::shd::call(name, &args))
+        .or_else(|| crate::warraft::call(name, &args))
         .or_else(|| crate::doo::call(name, &args))
         .or_else(|| crate::wtg::call(name, &args))
         .or_else(|| crate::trg::call(name, &args))
@@ -190,6 +193,7 @@ fn tools() -> Value {
     all.extend(crate::w3g::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wct::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::shd::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::warraft::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::doo::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wtg::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::trg::tools().as_array().cloned().unwrap_or_default());
