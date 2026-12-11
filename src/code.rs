@@ -86,7 +86,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "jass_natives",
-            "description": "What the game's scripts declare, as a project sees them (common.j, Blizzard.j, common.ai through its game= folders and map roots, the last found winning: UjAPI's common.j over the game's): natives, functions and globals, each with its declaration, the script and line it's in, and the comment written above it (else its description in the project's jassdoc=, a copy of jassdoc). Search by name (any part, any case); an exact name first. Use it to find the native for a job, or what one takes.",
+            "description": "What the game's scripts declare, as a project sees them (common.j, Blizzard.j, common.ai through its game= folders and map roots, the last found winning: UjAPI's common.j over the game's): natives, functions and globals, each with its declaration, the script and line it's in, and the comment written above it. Search by name (any part, any case); an exact name first. Use it to find the native for a job, or what one takes.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "Any file or folder of the project (the nearest wc3.bni above it)"},
                 "game": {"type": "array", "items": {"type": "string"}, "description": "The game's folders, lowest first, in place of the project's"},
@@ -532,8 +532,6 @@ fn natives(args: &Value) -> Result<Value, String> {
     let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
     let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(100) as usize;
 
-    // The project's jassdoc: what the game's scripts don't say.
-    let base = crate::source::project(args).and_then(|(p, _)| p.jassdoc).map(|f| wc3_server::index::jassdoc(&f));
     let mut items = Vec::new();
     let mut found = Vec::new();
     for (path, doc) in wc3_server::game::scripts(&lookup) {
@@ -556,10 +554,7 @@ fn natives(args: &Value) -> Result<Value, String> {
                 script,
                 line,
                 declaration,
-                comment: Some(jass_rs::names::comment_in(&lines, line))
-                    .filter(|c| !c.is_empty())
-                    .or_else(|| base.as_ref().and_then(|b| b.get(name)).filter(|d| !d.is_empty()).map(|d| d.markdown()))
-                    .unwrap_or_default(),
+                comment: jass_rs::names::comment_in(&lines, line),
             });
         };
         for item in &program.items {
