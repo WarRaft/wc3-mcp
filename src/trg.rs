@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
+use wc3_server::document::{Document, Language};
 use wc3_server::triggers::{Project, Triggers, op};
 use wtg_rs::FunctionKind;
 use wtg_rs::text::{Declared, Scope};
@@ -179,6 +180,8 @@ fn project_dir(args: &Value, file: &Path) -> PathBuf {
 struct Loaded {
     /// Its files: path, text.
     files: Vec<(String, String)>,
+    /// The same as documents, each read once (`Document::trigger` ...).
+    docs: Vec<Document>,
     /// The names the JASS of each file has (an empty list for the rest).
     names: Vec<Vec<parser_rs::Occurrence>>,
     /// The global variables each trigger file declares: its path, the
@@ -195,14 +198,16 @@ impl Loaded {
             .iter()
             .map(|(p, t)| if is_jass(Path::new(p)) { jass_rs::semantic::symbols(t, jass_rs::lexer::Dialect::detect(t)) } else { Vec::new() })
             .collect();
+        let docs: Vec<Document> = files.iter().map(|(p, t)| Document::new(Language::Bni, 0, t.clone(), Some(PathBuf::from(p)))).collect();
         let globals = files
             .iter()
-            .filter(|(p, _)| is_trg(Path::new(p)))
-            .flat_map(|(p, t)| wtg_rs::text::trigger_from_text(t, None).variables.into_iter().filter(|d| d.scope == Scope::Global).map(move |d| (p.clone(), d)))
+            .zip(&docs)
+            .filter(|((p, _), _)| is_trg(Path::new(p)))
+            .flat_map(|((p, _), d)| d.trigger().variables.iter().filter(|d| d.scope == Scope::Global).map(move |d| (p.clone(), d.clone())))
             .collect();
-        let pairs: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        let pairs: Vec<(&str, &Document)> = files.iter().zip(&docs).map(|((p, _), d)| (p.as_str(), d)).collect();
         let triggers = Triggers::of("", "", &pairs);
-        Loaded { files, names, globals, triggers }
+        Loaded { files, docs, names, globals, triggers }
     }
 
     /// The text of the file `me`.
@@ -219,7 +224,7 @@ impl Loaded {
     fn project<'a>(&'a self, me: &'a str) -> Project<'a> {
         Project {
             me,
-            others: self.files.iter().zip(&self.names).filter(|((p, _), _)| p != me).map(|((p, t), n)| (p.as_str(), t.as_str(), n.as_slice())).collect(),
+            others: self.files.iter().zip(&self.docs).zip(&self.names).filter(|(((p, _), _), _)| p != me).map(|(((p, _), d), n)| (p.as_str(), d, n.as_slice())).collect(),
         }
     }
 
@@ -233,7 +238,8 @@ impl Loaded {
 
     /// The view of the file `me` as the editor has it (`triggers::view`).
     fn view(&self, me: &str, text: &str, names: &wc3_server::names::Names) -> Value {
-        let v = wc3_server::triggers::view(text, names, &self.visible(me, text), &self.triggers.looking_at(me));
+        let doc = Document::new(Language::Bni, 0, text.to_string(), Some(PathBuf::from(me)));
+        let v = wc3_server::triggers::view(&doc, names, &self.visible(me, text), &self.triggers.looking_at(me));
         serde_json::from_str(&v).unwrap_or(Value::Null)
     }
 }
@@ -524,7 +530,8 @@ fn jass(args: &Value) -> Result<String, String> {
     let (me, loaded) = open(args)?;
     let text = loaded.text(&me).expect("opened");
     let names = crate::source::names(args);
-    let jass = wc3_server::triggers::jass(text, &me, &names, &loaded.visible(&me, text));
+    let doc = Document::new(Language::Bni, 0, text.to_string(), Some(PathBuf::from(&me)));
+    let jass = wc3_server::triggers::jass(&doc, &me, &names, &loaded.visible(&me, text));
     let script = match args.get("language").and_then(Value::as_str).unwrap_or("jass") {
         "jass" => return Ok(jass),
         "lua" => wc3_build::jass::Script::Lua,
