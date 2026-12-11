@@ -41,14 +41,16 @@ fn problems_between_files() {
     assert_eq!(
         got,
         [
+            // F: nothing calls it.
+            ("b.j".into(), 1, "unused-function".into(), "warning".into()),
             ("b.j".into(), 2, "argument-count".into(), "error".into()),
             ("b.j".into(), 3, "unknown-name".into(), "error".into()),
             ("b.j".into(), 5, "unused-local".into(), "warning".into()),
         ]
     );
-    assert_eq!(r["problems"][1]["message"], "the function 'Missing' is declared nowhere");
+    assert_eq!(r["problems"][2]["message"], "the function 'Missing' is declared nowhere");
     // A call as a statement: its line.
-    assert_eq!((r["problems"][1]["col"].as_u64(), r["problems"][1]["end_col"].as_u64()), (Some(1), Some(14)));
+    assert_eq!((r["problems"][2]["col"].as_u64(), r["problems"][2]["end_col"].as_u64()), (Some(1), Some(14)));
 
     // Errors only, one file, a limit; a file of the project finds it too.
     let r = run(json!({"path": proj.join("a.j"), "file": proj.join("b.j"), "errors": true, "limit": 1})).unwrap();
@@ -242,7 +244,8 @@ fn a_file_fixed_with_the_code_it_goes_with() {
     let a = dir.join("src").join("a.j");
     let b = dir.join("src").join("b.j");
     std::fs::write(&a, "function A takes nothing returns nothing\n    if (true) then\n    endif\nendfunction\n").unwrap();
-    std::fs::write(&b, "function B takes nothing returns nothing\n    call A()\nendfunction\n").unwrap();
+    // main: never unused (another function the fix would remove).
+    std::fs::write(&b, "function main takes nothing returns nothing\n    call A()\nendfunction\n").unwrap();
     let r = call("code_fix", &json!({"path": a, "dry_run": true})).unwrap().unwrap();
     assert_eq!(r["files"].as_array().unwrap().len(), 2, "{r}");
     assert_eq!(r["written"], false);
@@ -250,6 +253,6 @@ fn a_file_fixed_with_the_code_it_goes_with() {
     let r = call("code_fix", &json!({"path": a})).unwrap().unwrap();
     assert_eq!(r["written"], true, "{r}");
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "function A\nendfunction\n");
-    assert_eq!(std::fs::read_to_string(&b).unwrap(), "function B\n    A()\nendfunction\n");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "function main\n    A()\nendfunction\n");
     let _ = std::fs::remove_dir_all(&dir);
 }

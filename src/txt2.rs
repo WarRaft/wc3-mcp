@@ -12,8 +12,10 @@ use crate::source::archive_schema;
 /// The syntax, from `txt2-rs`'s README: its "Syntax" section.
 fn syntax() -> &'static str {
     let readme = include_str!("../../txt2-rs/README.md");
-    let start = readme.find("## The format").unwrap_or(0);
-    let end = readme[start..].find("\n## The preview").map_or(readme.len(), |e| start + e);
+    // Its reference of the markup: text and inline, then blocks (not
+    // the editor's tokens after them).
+    let start = readme.find("## Reference: text and inline").expect("txt2-rs's README has its reference");
+    let end = readme[start..].find("\n## Reference: tokens").map_or(readme.len(), |e| start + e);
     &readme[start..end]
 }
 

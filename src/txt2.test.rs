@@ -33,5 +33,5 @@ fn outline_get_check_html() {
     run("txt2_html", json!({"text": "*b*", "page": true, "out": out})).unwrap();
     assert!(std::fs::read_to_string(&out).unwrap().starts_with("<!doctype html>"));
     let _ = std::fs::remove_file(out);
-    assert!(run("txt2_syntax", json!({})).unwrap().as_str().unwrap().starts_with("## The format"));
+    assert!(run("txt2_syntax", json!({})).unwrap().as_str().unwrap().starts_with("## Reference: text and inline"));
 }
