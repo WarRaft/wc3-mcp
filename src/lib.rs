@@ -47,6 +47,11 @@ use std::io::{BufRead, Write};
 
 /// Answers JSON-RPC requests on stdin, a line each, until it closes.
 pub fn run() {
+    // The game's declarations: the editor's kept copy of warraft.org's,
+    // when it started us (`WC3_DECLARATIONS`).
+    if let Some(path) = std::env::var_os("WC3_DECLARATIONS") {
+        wc3_server::declarations::load(std::path::Path::new(&path));
+    }
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();
     for line in stdin.lock().lines() {
