@@ -269,7 +269,7 @@ fn applied(text: &str, answer: &str, others: &[(String, String)]) -> Result<(Str
     let edit = |text: &str, e: &[Value]| -> String {
         use wc3_server::document::{Document, Language, Position, Range};
         let n = |i: usize| e.get(i).and_then(Value::as_u64).unwrap_or(0) as u32;
-        let mut doc = Document { language: Language::Bni, version: 0, text: text.to_string(), path: None };
+        let mut doc = Document::new(Language::Bni, 0, text.to_string(), None);
         let new = e.last().and_then(Value::as_str).unwrap_or("");
         doc.apply(Range::new(Position::new(n(0), n(1)), Position::new(n(2), n(3))), new);
         doc.text

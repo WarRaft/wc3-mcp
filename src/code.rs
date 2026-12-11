@@ -212,7 +212,7 @@ fn format(args: &Value) -> Result<Value, String> {
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let text = String::from_utf8(bytes).map_err(|_| format!("{}: not UTF-8; it would be written back in another encoding", path.display()))?;
     let project = crate::source::load_project(&path).map(|(p, _, _)| p);
-    let doc = Document { language, version: 1, text, path: Some(path.clone()) };
+    let doc = Document::new(language, 1, text, Some(path.clone()));
     let line = |k: &str, or: usize| args.get(k).and_then(Value::as_u64).map_or(or, |l| l as usize);
     let lines = line("from_line", 1)..=line("to_line", usize::MAX);
     let indent = args.get("indent").and_then(Value::as_str).unwrap_or("    ");
