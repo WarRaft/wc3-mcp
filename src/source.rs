@@ -63,6 +63,8 @@ pub fn lookup(args: &serde_json::Value) -> wc3_server::game::Lookup {
         locale: from_project.locale,
         // The icons its sources make (`[icons]`): the project's.
         icons: from_project.icons,
+        // jvm's declarations: the project's, when it builds for jvm.
+        jvm: from_project.jvm,
     }
 }
 
