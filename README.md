@@ -37,6 +37,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
   | `warraft.rs` | `warraft_upload` |
+  | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
   `cargo test`. Claude Code: wc3-rs's `.mcp.json` runs
@@ -427,6 +428,11 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 | `project_write` | writes a `wc3.bni` (made if missing) after reading it as the editor does: errors with their lines and nothing written, warnings with what was written |
 | `project_build` | builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
+| `ui_start` | Edit UI: Test Map with wc3-run's layers view and the WC3 extension's tab of the game's frames in VS Code, through its bridge (`ui.start`); only when the user asks; waits for the game's frames |
+| `ui_frames` | the running game's frames (id, name, class, parent, shown, rectangle, text; `find`, `shown`, `limit`), or one in full (points, size, textures, model, text, children) |
+| `ui_set` | a frame changed in the running game by its own functions: points (all, set again), size, shown, text; the frame as it's laid out then; the change in `ui_code`'s code |
+| `ui_select` | a frame selected in the tab and lit in the layers view, for the user to see |
+| `ui_code` | the JASS (`BlzFrame*`) and FDF of the changes made in Edit UI |
 
 ## Reference: Code
 

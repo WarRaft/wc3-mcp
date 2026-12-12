@@ -50,7 +50,7 @@ fn initialize(params: &Value) -> Value {
             the tools that need the game's files (names, UI\\TriggerData.txt, metadata) take `game` and `roots`, \
             and without them the settings of the project of the file they work on (the nearest wc3.bni above it, \
             or `project`); project_info shows a project's settings and where the editor's files come from, \
-            project_write changes them, project_build builds its map, test_map runs it in the game (only when the user asks) (a [build]: the roots' files and war3map.j made anew). A modified editor's additions (natives in the GUI) go in a folder root as \
+            project_write changes them, project_build builds its map, test_map runs it in the game (only when the user asks) (a [build]: the roots' files and war3map.j made anew). Edit UI (the user asks to edit the game's UI, its frames): ui_start starts the game with wc3-run's layers view and VS Code's tab Edit UI (only when the user asks), ui_frames reads the running game's frames (points, size, text, art), ui_set changes one in the game, ui_select shows one to the user, ui_code gives the JASS and FDF of the changes. A modified editor's additions (natives in the GUI) go in a folder root as \
             UI\\TriggerData.patch.txt (and TriggerStrings.patch.txt ...), which change the game's file by meaning. \
             A project's code (JASS, vJASS, Zinc, Lua, AngelScript): code_check gives its problems as the editor \
             shows them, code_format formats a file as the editor does, code_fix fixes one as its Fix button does, code_merge takes what a build makes again out of a deprotected map's main and config (World Editor's functions put back), jass_rename renames a symbol everywhere it means it (ask it rather than editing names by \
@@ -146,6 +146,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::txt2::call(name, &args))
         .or_else(|| crate::mdx::call(name, &args))
         .or_else(|| crate::project::call(name, &args))
+        .or_else(|| crate::ui::call(name, &args))
         .or_else(|| crate::code::call(name, &args))
         .or_else(|| crate::nav::call(name, &args))
         .unwrap_or_else(|| crate::slk::call(name, &args));
@@ -201,6 +202,7 @@ fn tools() -> Value {
     all.extend(crate::txt2::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::mdx::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::project::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::ui::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::code::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::nav::tools().as_array().cloned().unwrap_or_default());
     Value::Array(all)

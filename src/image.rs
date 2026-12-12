@@ -638,7 +638,7 @@ fn bridge_address() -> Result<String, String> {
 }
 
 /// A request to the extension, its answer.
-fn bridge(request: &Value) -> Result<Value, String> {
+pub(crate) fn bridge(request: &Value) -> Result<Value, String> {
     use std::io::{BufRead, BufReader, Write};
     let address = bridge_address()?;
     let gone = |e: std::io::Error| format!("the WC3 extension doesn't answer ({address}: {e}): is VS Code with it open?");
