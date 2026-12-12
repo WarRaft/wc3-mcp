@@ -32,7 +32,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "ui_set",
-            "description": "A frame changed in the running game (Edit UI), by the game's own functions, as the tab does it: its points (all of them, cleared and set again: each {point, to (a frame, none: on the screen, absolute), toPoint, x, y}; points TOPLEFT TOP TOPRIGHT LEFT CENTER RIGHT BOTTOMLEFT BOTTOM BOTTOMRIGHT), its size [width, height] (0: by its points), shown or hidden, its text (a TEXT frame's or a simple frame's String; the game's |cAARRGGBB colours), its textures (a BACKDROP's BackdropBackground and BackdropEdgeFile, a simple frame's Texture's File: a file of the game's or the map's, `.blp` added to a name without an extension; empty: none; a missing file refused). Gives back the frame as the game has it then (laid out again). The change goes into ui_code's code.",
+            "description": "A frame changed in the running game (Edit UI), by the game's own functions, as the tab does it: its points (all of them, cleared and set again: each {point, to (a frame, none: on the screen, absolute), toPoint, x, y}; points TOPLEFT TOP TOPRIGHT LEFT CENTER RIGHT BOTTOMLEFT BOTTOM BOTTOMRIGHT), its size [width, height] (0: by its points), shown or hidden, its text (a TEXT frame's or a simple frame's String; the game's |cAARRGGBB colours), its textures (a BACKDROP's BackdropBackground and BackdropEdgeFile, a simple frame's Texture's File: a file of the game's or the map's, `.blp` added to a name without an extension; empty: none; a missing file refused), a SPRITE's model (BackgroundArt: its .mdl or .mdx, the game reads the .mdx; a missing one refused). Gives back the frame as the game has it then (laid out again). The change goes into ui_code's code.",
             "inputSchema": {"type": "object", "properties": {
                 "frame": {"type": "string", "description": FRAME},
                 "points": {"type": "array", "items": {"type": "object", "properties": {
@@ -43,6 +43,7 @@ pub fn tools() -> Value {
                 "size": {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2},
                 "visible": {"type": "boolean"},
                 "text": {"type": "string"},
+                "model": {"type": "string", "description": "A SPRITE's model (BackgroundArt), a file of the game's or the map's"},
                 "textures": {"type": "array", "items": {"type": "object", "properties": {
                     "field": {"type": "string", "enum": ["BackdropBackground", "BackdropEdgeFile", "File"]},
                     "file": {"type": "string"},
@@ -58,7 +59,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "ui_code",
-            "description": "The code of the changes made in Edit UI (the tab's or ui_set's), as the tab shows it: JASS (a function of BlzGetFrameByName, BlzFrameClearAllPoints, BlzFrameSetPoint, BlzFrameSetAbsPoint, BlzFrameSetSize, BlzFrameSetVisible, BlzFrameSetText, BlzFrameSetTexture; a frame with no name said in a comment) and FDF (each changed frame as it is now: Width, Height, SetPoint, its art and text).",
+            "description": "The code of the changes made in Edit UI (the tab's or ui_set's), as the tab shows it: JASS (a function of BlzGetFrameByName, BlzFrameClearAllPoints, BlzFrameSetPoint, BlzFrameSetAbsPoint, BlzFrameSetSize, BlzFrameSetVisible, BlzFrameSetText, BlzFrameSetTexture, BlzFrameSetModel; a frame with no name said in a comment) and FDF (each changed frame as it is now: Width, Height, SetPoint, its art and text).",
             "inputSchema": {"type": "object", "properties": {}},
         },
     ])
