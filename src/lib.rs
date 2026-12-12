@@ -44,13 +44,42 @@ mod wpm;
 mod wts;
 
 use std::io::{BufRead, Write};
+use std::path::PathBuf;
+
+/// The WC3 extension's global storage in each VS Code (and its kin), VS
+/// Code's first: where the extension keeps what it downloads.
+pub fn storages() -> Vec<PathBuf> {
+    let base: Option<PathBuf> = if cfg!(target_os = "macos") {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
+    } else if cfg!(windows) {
+        std::env::var_os("APPDATA").map(PathBuf::from)
+    } else {
+        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+    };
+    let base = base.unwrap_or_default();
+    ["Code", "Code - Insiders", "Cursor", "VSCodium", "Windsurf"].iter().map(|app| base.join(app).join("User/globalStorage/warraft.wc3")).collect()
+}
+
+/// The editor's kept declarations: `WC3_DECLARATIONS` when the editor
+/// started us, else the newest `declarations.json` of the extension's
+/// storages (an MCP client started us).
+fn declarations() -> Option<PathBuf> {
+    if let Some(path) = std::env::var_os("WC3_DECLARATIONS") {
+        return Some(PathBuf::from(path));
+    }
+    storages()
+        .into_iter()
+        .map(|s| s.join("declarations.json"))
+        .filter_map(|p| Some((std::fs::metadata(&p).ok()?.modified().ok()?, p)))
+        .max_by_key(|(t, _)| *t)
+        .map(|(_, p)| p)
+}
 
 /// Answers JSON-RPC requests on stdin, a line each, until it closes.
 pub fn run() {
-    // The game's declarations: the editor's kept copy of warraft.org's,
-    // when it started us (`WC3_DECLARATIONS`).
-    if let Some(path) = std::env::var_os("WC3_DECLARATIONS") {
-        wc3_server::declarations::load(std::path::Path::new(&path));
+    // The game's declarations: the editor's kept copy of warraft.org's.
+    if let Some(path) = declarations() {
+        wc3_server::declarations::load(&path);
     }
     let stdin = std::io::stdin();
     let mut out = std::io::stdout().lock();

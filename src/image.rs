@@ -335,15 +335,7 @@ pub fn rmbg_home() -> PathBuf {
     if let Some(h) = std::env::var_os("WC3_RMBG_HOME") {
         return PathBuf::from(h);
     }
-    let base: Option<PathBuf> = if cfg!(target_os = "macos") {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Application Support"))
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from)
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
-    };
-    let base = base.unwrap_or_default();
-    let candidates: Vec<PathBuf> = ["Code", "Code - Insiders", "Cursor", "VSCodium", "Windsurf"].iter().map(|app| base.join(app).join("User/globalStorage/warraft.wc3/rmbg")).collect();
+    let candidates: Vec<PathBuf> = crate::storages().into_iter().map(|s| s.join("rmbg")).collect();
     candidates.iter().find(|c| c.is_dir()).cloned().unwrap_or_else(|| candidates[0].clone())
 }
 
