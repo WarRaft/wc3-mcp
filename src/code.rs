@@ -245,7 +245,20 @@ fn fix(args: &Value) -> Result<Value, String> {
     let answer = wc3_server::fix::fix(&ws, &id);
     let mut files = Vec::new();
     for l in &answer.locations {
-        let (doc, _) = ws.file(&l.id).ok_or(format!("{}: gone", l.id))?;
+        // A new file (a function moved to functions/): its text.
+        let Some((doc, _)) = ws.file(&l.id) else {
+            if std::path::Path::new(&l.id).exists() {
+                return Err(format!("{}: not read", l.id));
+            }
+            files.push(json!({"file": l.id, "new": true}));
+            if !dry_run {
+                if let Some(dir) = std::path::Path::new(&l.id).parent() {
+                    std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+                }
+                std::fs::write(&l.id, &l.name).map_err(|e| format!("{}: {e}", l.id))?;
+            }
+            continue;
+        };
         // Written back as read: UTF-8 only (another encoding would change).
         let bytes = std::fs::read(&l.id).map_err(|e| format!("{}: {e}", l.id))?;
         if String::from_utf8(bytes).is_err() {
