@@ -254,7 +254,7 @@ fn fix(args: &Value) -> Result<Value, String> {
         let lines: Vec<&str> = parser_rs::lines::split_inclusive(&doc.text).collect();
         let (from, to) = (l.range.start.line as usize, (l.range.end.line as usize).min(lines.len()));
         let text = format!("{}{}{}", lines[..from].concat(), l.name, lines[to..].concat());
-        let fixed = wc3_server::fix::fixed(doc, ws.settings(&l.id));
+        let fixed = wc3_server::fix::fixed(doc, ws.settings(&l.id), &wc3_server::fix::outside(&ws, &l.id));
         let counts: serde_json::Map<String, Value> = fixed.counts.iter().map(|(n, c)| (n.to_string(), json!(c))).collect();
         files.push(json!({"file": l.id, "lines": [from + 1, to], "counts": counts}));
         if !dry_run {
