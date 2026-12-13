@@ -112,6 +112,11 @@ fn read(args: &Value) -> Result<Value, String> {
     let (found, data, from) = lookup(&game, &name, kind).ok_or(format!("no {name} in the layers: {}", crate::source::layers_named(args)))?;
     let mut out = crate::mpq::contents(&found, &data, args);
     out["from"] = source(&from);
+    // A table of the map's game data set is there under another name.
+    let there = game.name_of(&found);
+    if there != found {
+        out["from"]["name"] = json!(there);
+    }
     Ok(out)
 }
 
@@ -145,6 +150,10 @@ fn find(args: &Value) -> Result<Value, String> {
             match lookup(&game, &n, kind) {
                 Some((name, data, from)) => {
                     let mut o = json!({"path": n, "found": true, "from": source(&from), "size": data.len()});
+                    let there = game.name_of(&name);
+                    if there != name {
+                        o["from"]["name"] = json!(there);
+                    }
                     if name != n {
                         o["name"] = json!(name);
                     }

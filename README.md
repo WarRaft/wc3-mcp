@@ -388,7 +388,7 @@ or `game` and `roots`:
 
 | Tool           | What it does |
 |----------------|------|
-| `game_read`    | one file and where it came from (archive, folder, Reforged storage); text as text, else size and hex; with `kind` (`texture`, `model`, `sound`) looked up as the game does: the extension dropped, the kind's tried (`.dds .tga .blp`, `.mdx .mdl`, `.ogg .flac .wav`), the first found |
+| `game_read`    | one file and where it came from (archive, folder, Reforged storage), a table as the map's game data set has it (`from.name`: `Custom_V1\Units\UnitBalance.slk`); text as text, else size and hex; with `kind` (`texture`, `model`, `sound`) looked up as the game does: the extension dropped, the kind's tried (`.dds .tga .blp`, `.mdx .mdl`, `.ogg .flac .wav`), the first found |
 | `game_find`    | whether paths are there, where from and the name taken (with `kind`); or with `mask` (`*`, `?`, any case) the names the layers know, paged |
 | `game_missing` | the paths a map names that neither its files nor the game's have: object data models, icons, textures (a doodad's or destructable's model of variations its first, `Name0`), the sounds' files, the script's string literals with a resource's extension; each with where it's named |
 
