@@ -184,7 +184,7 @@ fn brushes_on_the_file() {
     let t = w3e_rs::parse(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(t.point(1, 1).unwrap().height, ZERO_HEIGHT + 1024);
     // A texture the list hasn't: added.
-    let out = run("w3e_brush", json!({"path": path, "tool": "texture", "texture": "Lgrd", "x": -128.0, "y": -128.0})).unwrap();
+    let out = run("w3e_brush", json!({"path": path, "tool": "texture", "texture": "Lgrd", "shape": "diamond", "x": -128.0, "y": -128.0})).unwrap();
     assert_eq!(out["ground"], json!(["Ldrt", "Lgrs", "Lgrd"]));
     assert!(run("w3e_brush", json!({"path": path, "tool": "raise", "x": 9999.0, "y": 0.0})).unwrap_err().contains("off the terrain"));
 }
