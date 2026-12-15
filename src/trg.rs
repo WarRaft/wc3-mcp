@@ -45,6 +45,7 @@ pub fn tools() -> Value {
                 "path": path_schema("war3map.wtg", "The trigger file"), "archive": archive_schema(),
                 "dir": {"type": "string", "description": "The folder to put them in; made if missing"},
                 "replace": {"type": "boolean", "description": "Replace files already there (default: refuse, writing nothing)"},
+                "jass": {"type": "boolean", "description": "The triggers made JASS instead of .trg: a .j of each (its main World Editor's InitTrig_<name>), _triggers.j their variables, InitGlobals, InitCustomTriggers and the triggers of map initialization run, in the editor's order; a project's build of them is the map's (default false)"},
             })), "required": ["dir"]},
         },
         {
@@ -309,7 +310,12 @@ fn extract(args: &Value) -> Result<Value, String> {
     let (path, archive) = crate::source::file(args, "war3map.wtg")?;
     let script = std::path::Path::new(path).with_file_name("war3map.wct");
     let wct = crate::source::read_bytes(&script.to_string_lossy(), archive).ok().and_then(|b| wc3_server::customtext::document(&script, &b)).map(|d| d.text);
-    let made = wc3_server::triggers::extract_files(&f, wct.as_deref())?;
+    let jass = args.get("jass").and_then(Value::as_bool).unwrap_or(false);
+    let made = if jass {
+        wc3_server::triggers::extract_jass_files(&f, wct.as_deref(), &crate::source::names(args).trigger_ui)?
+    } else {
+        wc3_server::triggers::extract_files(&f, wct.as_deref())?
+    };
     let dir = PathBuf::from(arg_str(args, "dir")?);
     let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
     let there: Vec<&str> = made.files.iter().filter(|(p, _)| dir.join(p).exists()).map(|(p, _)| p.as_str()).collect();
@@ -335,11 +341,11 @@ fn extract(args: &Value) -> Result<Value, String> {
         // shows them.
         "files": (made.files.len() <= 100).then(|| made.files.iter().map(|(p, _)| p).collect::<Vec<_>>()),
         "custom_text_triggers": custom,
-        "note": match (custom > 0, wct.is_some()) {
+        "note": if jass { "each trigger a .j of the project's code; the map's custom script in _custom.j; then remove the map's war3map.wtg and war3map.wct, its build is made of these" } else { match (custom > 0, wct.is_some()) {
             (_, true) => "each trigger of custom text's code is beside its .trg (X.j), the project's code standing for its piece of the map's war3map.wct; the map's own custom script stays in war3map.wct",
             (true, false) => "no war3map.wct beside war3map.wtg: the triggers of custom text are without their code",
             _ => "",
-        },
+        } },
     }))
 }
 

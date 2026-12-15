@@ -66,6 +66,12 @@ fn extract_list_read_check_jass() {
     // Not again, unless replace.
     assert!(run("trg_extract", json!({"path": wtg, "dir": out, "game": game})).unwrap_err().contains("nothing written"));
     run("trg_extract", json!({"path": wtg, "dir": out, "game": game, "replace": true})).unwrap();
+    // As JASS: a .j of each, World Editor's part in _triggers.j.
+    let j = run("trg_extract", json!({"path": wtg, "dir": dir.join("as-jass"), "game": game, "jass": true})).unwrap();
+    assert_eq!(j["files"], json!(["_triggers.j", "000_Init/000_Шляпа.j", "000_Init/001_Run it.j"]), "{j}");
+    let part = std::fs::read_to_string(dir.join("as-jass/_triggers.j")).unwrap();
+    assert!(part.contains("player udg_who") && part.contains("call InitTrig_Run_it()") && part.contains("call ConditionalTriggerExecute(gg_trg___________u)"), "{part}");
+    assert!(std::fs::read_to_string(dir.join("as-jass/000_Init/001_Run it.j")).unwrap().contains("\nfunction InitTrig_Run_it\n"));
 
     let l = run("trg_list", json!({"dir": out, "game": game})).unwrap();
     assert_eq!(l["triggers"][0]["name"], "Шляпа");
