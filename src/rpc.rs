@@ -54,7 +54,7 @@ fn initialize(params: &Value) -> Value {
             UI\\TriggerData.patch.txt (and TriggerStrings.patch.txt ...), which change the game's file by meaning. \
             A project's code (JASS, vJASS, Zinc, Lua, AngelScript): code_check gives its problems as the editor \
             shows them, code_format formats a file as the editor does, code_fix fixes one as its Fix button does, code_merge takes what a build makes again out of a deprotected map's main and config (World Editor's functions put back), jass_rename renames a symbol everywhere it means it (ask it rather than editing names by \
-            hand), jass_natives looks up the game's natives and functions, jass_build builds JASS files into one script. \
+            hand), jass_natives looks up the game's natives and functions, jass_build builds JASS files into one script, jass_tree takes a script apart by functions (calls, globals, an anonymized tree; two scripts compared), jass_state runs a map script's config and main on our VM with no game and gives (or compares) the virtual map it leaves. \
             SLK tables (.slk: Units\\UnitBalance.slk, \
             the *MetaData.slk ...): slk_info for the columns, slk_read to query rows, \
             slk_get / slk_set for one cell, slk_lint for problems; a table can be read \
@@ -149,6 +149,7 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::ui::call(name, &args))
         .or_else(|| crate::code::call(name, &args))
         .or_else(|| crate::nav::call(name, &args))
+        .or_else(|| crate::script::call(name, &args))
         .unwrap_or_else(|| crate::slk::call(name, &args));
     match answer {
         // A tool that answers with more than text (a picture): its content
@@ -205,6 +206,7 @@ fn tools() -> Value {
     all.extend(crate::ui::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::code::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::nav::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::script::tools().as_array().cloned().unwrap_or_default());
     Value::Array(all)
 }
 

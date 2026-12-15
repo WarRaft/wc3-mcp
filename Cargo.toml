@@ -46,6 +46,8 @@ flate2 = "1.1.11"
 # workspace, symbol index and rename for JASS.
 wc3-server = { path = "../wc3-rs/server" }
 wc3-build = { path = "../wc3-build" }
+# jass_state: a script run on our VM with a host that has no game.
+jass-vm = { path = "../jass-vm" }
 # The World Editor's terrain work, for pictures of a terrain (w3e_image).
 wc3-editor = { path = "../wc3-rs/editor" }
 mdx-rs = { path = "../mdx-rs", features = ["json"] }

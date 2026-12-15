@@ -36,6 +36,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
+  | `script.rs` | `jass_tree` `jass_state` |
   | `warraft.rs` | `warraft_upload` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
 
@@ -530,3 +531,40 @@ a client registered with a loopback address, the browser opened at
 the token kept per site in the config folder's `wc3/warraft.json`
 (0600), signed in again once when the site refuses it. `site`: another
 site (one run locally).
+
+### Reference: a script taken apart and run (`script.rs`)
+
+- **`jass_tree`:** a JASS file's functions: calls (the file's own, `api`
+  the rest), `function F` references, globals read and set, callers, and
+  the anonymized tree (parameters `P0..`, locals `L0..`; `anonymize=all`
+  also functions `F0..`, globals `G0..`), its hash. `inline`: a call of a
+  value-only function taking nothing (`return e`, or World Editor's
+  guards-and-return condition, folded to `and`/`or`) is its value;
+  `set <local> = null` and `= null` initializers out unless `nulls`.
+  `with`: two files' functions the same / changed / moved / only in one;
+  `function` with it: both trees and a line diff.
+- **`jass_state`:** `wc3_build::bytecode::strict` of common.j, Blizzard.j
+  and the script, run on jass-vm (globals, `config`, `main`, `waits`
+  rounds of waiting threads) with `Virtual`, a host with no game: an
+  object per native that makes one, named at the end by the global
+  holding it, else by the call that made it (objects inside by their
+  names), the same names told apart by what was done to them (`#1`,
+  `#2`), so order and handle numbers never matter; a call goes on its
+  first object, else on nothing (`world`). Natives that read (`Get*`,
+  `Convert*`, `Is*`, `Player` ...) give one object per call; groups and
+  forces keep members (`ForGroup`, `ForForce`, `FirstOfGroup` ...);
+  triggers keep actions and conditions (`TriggerExecute`,
+  `TriggerEvaluate` run them, `ExecuteFunc` its function); numbers and
+  strings worked out, `GetRandom*` the lowest, the rest zero. Not
+  modelled: enumerations (no unit is found by GroupEnum*), timers.
+- **Found with it (2026-12-15), Diablo III beta, World Editor's
+  `war3map.j` against wc3-build's:** the same 3776 objects, world calls
+  and globals after 30 rounds of waits, but for: 11 units' facing in the
+  third decimal (`269.642` World Editor, `269.643` ours; over the 108
+  Blizzard maps 1.5% of facings, always a value on the half: World Editor
+  prints from its own degrees, not from the `.doo`'s radians, and no
+  formula of the radians gives its digits); 12 `ForGroupBJ` of a new group
+  lowered to a `FirstOfGroup` loop with the group destroyed (the build's
+  leak fix), 4 globals of its own for the same in destructable
+  enumerations.
+

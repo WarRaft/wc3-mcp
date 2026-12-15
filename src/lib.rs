@@ -25,6 +25,7 @@ mod trg;
 mod w3o;
 mod mpq;
 mod nav;
+mod script;
 mod txt2;
 mod ui;
 mod fdf;
