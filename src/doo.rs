@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use doo_rs::{Doodads, FileKind, Layout, Random, Units};
 
-use crate::source::{arg_str, archive_schema, file, path_schema};
+use crate::source::{arg_str, archive_schema, file, number, path_schema};
 
 /// The most things `doo_list` gives at once, by default.
 const LIMIT: u64 = 200;
@@ -97,10 +97,6 @@ fn read(path: &str, bytes: &[u8], layout: Option<Layout>) -> Result<Placed, Stri
         (FileKind::Units, Some(l)) => Placed::Units(doo_rs::parse_units(bytes, l).map_err(err)?),
         (FileKind::Units, None) => Placed::Units(doo_rs::parse_units_any(bytes).map_err(err)?),
     })
-}
-
-fn number(v: f32) -> Value {
-    v.to_string().parse::<f64>().ok().and_then(serde_json::Number::from_f64).map_or(Value::Null, Value::Number)
 }
 
 fn place(p: &doo_rs::Placement) -> serde_json::Map<String, Value> {

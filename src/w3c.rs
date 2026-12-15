@@ -10,6 +10,7 @@
 //! without one the layout is 1.27a's. `w3i_version` sets it by hand.
 
 use serde_json::{Value, json};
+use crate::source::number;
 use w3c_rs::{Camera, Cameras, Layout};
 
 /// The number fields, in file order, for the tools' schemas.
@@ -106,21 +107,8 @@ fn layout(args: &Value, path: &str, archive: Option<&str>) -> (Option<Layout>, S
             Some(v as u32),
         );
     }
-    let w3i = match archive {
-        Some(_) => match path.rfind(['\\', '/']) {
-            Some(i) => format!("{}war3map.w3i", &path[..=i]),
-            None => "war3map.w3i".to_string(),
-        },
-        None => std::path::Path::new(path)
-            .with_file_name("war3map.w3i")
-            .to_string_lossy()
-            .into_owned(),
-    };
-    match crate::source::read_bytes(&w3i, archive).ok().and_then(|b| {
-        Some((
-            Layout::from_w3i(&b)?,
-            u32::from_le_bytes(b[..4].try_into().ok()?),
-        ))
+    match crate::source::sibling(path, archive, "war3map.w3i").and_then(|b| {
+        Some((Layout::from_w3i(&b)?, u32::from_le_bytes(b[..4].try_into().ok()?)))
     }) {
         Some((layout, v)) => (Some(layout), format!("war3map.w3i, version {v}"), Some(v)),
         None => (None, "no war3map.w3i: 1.27a".to_string(), None),
@@ -144,12 +132,7 @@ fn read(args: &Value, path: &str, archive: Option<&str>) -> Result<(Cameras, Str
 /// The file at `args.path`, or `war3map.w3c` (or `args.path`) inside
 /// `args.archive`.
 fn open(args: &Value) -> Result<(Cameras, String), String> {
-    let archive = args.get("archive").and_then(Value::as_str);
-    let path = match (args.get("path").and_then(Value::as_str), archive) {
-        (Some(p), _) => p,
-        (None, Some(_)) => "war3map.w3c",
-        (None, None) => return Err("`path` is missing".into()),
-    };
+    let (path, archive) = crate::source::file(args, "war3map.w3c")?;
     read(args, path, archive)
 }
 
@@ -157,17 +140,6 @@ fn open(args: &Value) -> Result<(Cameras, String), String> {
 /// the script.
 fn variable(name: &str) -> String {
     format!("gg_cam_{}", name.replace(' ', "_"))
-}
-
-/// `value` as the shortest decimal that reads back as it (`-2728.98`, not
-/// the `-2728.97998046875` widening to f64 gives).
-fn number(value: f32) -> Value {
-    value
-        .to_string()
-        .parse::<f64>()
-        .ok()
-        .and_then(serde_json::Number::from_f64)
-        .map_or(Value::Null, Value::Number)
 }
 
 fn camera_json(index: usize, c: &Camera, layout: Layout, version: u32) -> Value {
@@ -215,11 +187,7 @@ fn find(file: &Cameras, args: &Value) -> Result<usize, String> {
 
 /// Sets `args.values` on `camera`.
 fn apply(camera: &mut Camera, args: &Value, layout: Layout, version: u32) -> Result<(), String> {
-    let values = args
-        .get("values")
-        .and_then(Value::as_object)
-        .ok_or("`values` is an object")?;
-    for (key, value) in values {
+    for (key, value) in crate::source::values(args)? {
         if key == "name" {
             camera.name = value.as_str().ok_or("`name` is a string")?.to_string();
             continue;
@@ -290,11 +258,7 @@ fn change(
     };
     let mut out = change(&mut file, args)?;
     let bytes = file.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-    if new {
-        std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
-    } else {
-        crate::source::write(path, bytes)?;
-    }
+    crate::source::write_made(path, new, bytes)?;
     out["layout"] = json!(file.layout.describe());
     out["layout_from"] = json!(from);
     out["count"] = json!(file.cameras.len());

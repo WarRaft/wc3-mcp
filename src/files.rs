@@ -8,6 +8,7 @@
 
 use serde_json::{Value, json};
 use wc3_build::resource::{self, Kind as Res};
+use wc3_server::document::{Document, Language};
 use wc3_server::game::{Game, Source};
 
 pub fn tools() -> Value {
@@ -120,25 +121,14 @@ fn read(args: &Value) -> Result<Value, String> {
     Ok(out)
 }
 
-/// Does `name` match `mask` (`*` any characters, `?` one), in any case?
-fn matches(mask: &[u8], name: &[u8]) -> bool {
-    match (mask.first(), name.first()) {
-        (None, None) => true,
-        (Some(b'*'), _) => matches(&mask[1..], name) || (!name.is_empty() && matches(mask, &name[1..])),
-        (Some(b'?'), Some(_)) => matches(&mask[1..], &name[1..]),
-        (Some(m), Some(n)) => m.eq_ignore_ascii_case(n) && matches(&mask[1..], &name[1..]),
-        _ => false,
-    }
-}
-
 fn find(args: &Value) -> Result<Value, String> {
     let game = open(args)?;
     let kind = kind_arg(args)?;
     if let Some(mask) = args.get("mask").and_then(Value::as_str) {
-        let mask = mask.replace('/', "\\");
+        let mask = mask.replace('/', "\\").to_lowercase();
         let offset = args.get("offset").and_then(Value::as_u64).unwrap_or(0) as usize;
         let limit = args.get("limit").and_then(Value::as_u64).unwrap_or(500) as usize;
-        let all: Vec<String> = game.names().into_iter().filter(|n| matches(mask.as_bytes(), n.as_bytes())).collect();
+        let all: Vec<String> = game.names().into_iter().filter(|n| wc3_server::glob::match_name(mask.as_bytes(), n.to_lowercase().as_bytes())).collect();
         return Ok(json!({"total": all.len(), "names": all.iter().skip(offset).take(limit).collect::<Vec<_>>()}));
     }
     let names = args.get("names").and_then(Value::as_array).ok_or("`names` or `mask` is needed")?;
@@ -235,54 +225,16 @@ fn sound_paths(game: &Game, out: &mut Vec<Named>) {
 /// extension (`;` between a music list's files).
 fn script_paths(game: &Game, out: &mut Vec<Named>) {
     let Some((name, text)) = ["war3map.j", "Scripts\\war3map.j", "war3map.lua"].iter().find_map(|n| game.read(n).map(|(b, _)| (*n, wc3_server::document::decode(b)))) else { return };
-    let lua = name.ends_with(".lua");
-    for (i, line) in text.lines().enumerate() {
-        for lit in literals(line, lua) {
-            for part in lit.split(';') {
-                let part = part.trim();
-                let kind = resource::Kind::of(part).or_else(|| part.to_ascii_lowercase().ends_with(".mp3").then_some(Res::Sound));
-                if let Some(kind) = kind {
-                    out.push(Named { path: part.to_string(), kind, at: format!("{name}:{}", i + 1) });
-                }
+    let language = if name.ends_with(".lua") { Language::Lua } else { Language::Jass };
+    for lit in wc3_server::analysis::literals(&Document::new(language, 0, text, None), None) {
+        for part in lit.text.split(';') {
+            let part = part.trim();
+            let kind = resource::Kind::of(part).or_else(|| part.to_ascii_lowercase().ends_with(".mp3").then_some(Res::Sound));
+            if let Some(kind) = kind {
+                out.push(Named { path: part.to_string(), kind, at: format!("{name}:{}", lit.span.start_line) });
             }
         }
     }
-}
-
-/// The string literals of one line, their escapes undone (`\\` one `\`).
-fn literals(line: &str, lua: bool) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut chars = line.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '/' && chars.peek() == Some(&'/') && !lua {
-            break;
-        }
-        if c == '-' && chars.peek() == Some(&'-') && lua {
-            break;
-        }
-        let quote = c;
-        if quote != '"' && !(lua && quote == '\'') {
-            continue;
-        }
-        let mut s = String::new();
-        while let Some(c) = chars.next() {
-            match c {
-                '\\' => {
-                    if let Some(n) = chars.next() {
-                        s.push(match n {
-                            'n' => '\n',
-                            't' => '\t',
-                            other => other,
-                        });
-                    }
-                }
-                c if c == quote => break,
-                c => s.push(c),
-            }
-        }
-        out.push(s);
-    }
-    out
 }
 
 fn missing(args: &Value) -> Result<Value, String> {

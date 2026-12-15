@@ -34,6 +34,26 @@ pub fn write(path: &str, data: impl AsRef<[u8]>) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Writes a file made here (`new`) or changed on disk ([`write`]).
+pub fn write_made(path: &str, new: bool, data: impl AsRef<[u8]>) -> Result<(), String> {
+    match new {
+        true => std::fs::write(path, data).map_err(|e| format!("{path}: {e}")),
+        false => write(path, data),
+    }
+}
+
+/// `args.values`: the fields a tool sets, by name.
+pub fn values(args: &serde_json::Value) -> Result<&serde_json::Map<String, serde_json::Value>, String> {
+    args.get("values").and_then(serde_json::Value::as_object).ok_or("`values` is an object".into())
+}
+
+/// `value` as the shortest decimal that reads back as it (`-2728.98`, not
+/// the `-2728.97998046875` widening to f64 gives).
+pub fn number(value: f32) -> serde_json::Value {
+    let n = value.to_string().parse::<f64>().ok().and_then(serde_json::Number::from_f64);
+    n.map_or(serde_json::Value::Null, serde_json::Value::Number)
+}
+
 /// Where the game's files are looked up: `args.game` (the game's
 /// folders, lowest first, as a project's `game=`) and `args.roots` (the
 /// map's roots, folders or maps, as `[map] root=`), each when given;
@@ -94,7 +114,8 @@ pub fn load_project(at: &Path) -> Option<(wc3_server::project::Project, PathBuf,
     let manifest = if wc3_server::project::is_manifest(at) && at.is_file() {
         at.to_path_buf()
     } else {
-        at.ancestors().map(|d| d.join(wc3_server::project::MANIFEST)).find(|m| m.is_file())?
+        // `at` may be a folder: from its own manifest up.
+        wc3_server::project::find_manifest(&at.join(wc3_server::project::MANIFEST))?
     };
     let src = std::fs::read_to_string(&manifest).ok()?;
     let (project, issues) = wc3_server::project::load(manifest.parent()?, &src);

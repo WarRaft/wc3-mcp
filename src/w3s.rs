@@ -8,6 +8,7 @@
 //! default", the game's own value.
 
 use serde_json::{Map, Value, json};
+use crate::source::values;
 use w3s_rs::{DEFAULT_INT, DEFAULT_REAL, Sound, Sounds};
 
 /// Every tool, for `tools/list`.
@@ -90,12 +91,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
 /// The file at `args.path`, or `war3map.w3s` (or `args.path`) inside
 /// `args.archive`.
 fn open(args: &Value) -> Result<Sounds, String> {
-    let archive = args.get("archive").and_then(Value::as_str);
-    let path = match (args.get("path").and_then(Value::as_str), archive) {
-        (Some(p), _) => p,
-        (None, Some(_)) => "war3map.w3s",
-        (None, None) => return Err("`path` is missing".into()),
-    };
+    let (path, archive) = crate::source::file(args, "war3map.w3s")?;
     let bytes = crate::source::read_bytes(path, archive)?;
     w3s_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))
 }
@@ -107,12 +103,7 @@ fn number(value: w3s_rs::Value) -> Value {
         w3s_rs::Value::Int(DEFAULT_INT) => json!("default"),
         w3s_rs::Value::Int(i) => json!(i),
         w3s_rs::Value::Real(r) if r.to_bits() == DEFAULT_REAL.to_bits() => json!("default"),
-        w3s_rs::Value::Real(r) => r
-            .to_string()
-            .parse::<f64>()
-            .ok()
-            .and_then(serde_json::Number::from_f64)
-            .map_or(Value::Null, Value::Number),
+        w3s_rs::Value::Real(r) => crate::source::number(r),
     }
 }
 
@@ -210,12 +201,6 @@ fn apply(file: &Sounds, sound: &mut Sound, at: usize, values: &Map<String, Value
     Ok(())
 }
 
-fn values(args: &Value) -> Result<&Map<String, Value>, String> {
-    args.get("values")
-        .and_then(Value::as_object)
-        .ok_or("`values` is an object".into())
-}
-
 fn set(file: &mut Sounds, args: &Value) -> Result<Value, String> {
     let i = find(file, args)?;
     let mut sound = file.sounds[i].clone();
@@ -267,11 +252,7 @@ fn change(
     };
     let mut out = change(&mut file, args)?;
     let bytes = file.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-    if new {
-        std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
-    } else {
-        crate::source::write(path, bytes)?;
-    }
+    crate::source::write_made(path, new, bytes)?;
     out["count"] = json!(file.sounds.len());
     Ok(out)
 }

@@ -7,6 +7,7 @@
 //! Editor gave it, which stays when others are removed.
 
 use serde_json::{Map, Value, json};
+use crate::source::{number, values};
 use w3r_rs::{Rawcode, Region, Regions};
 
 /// Every tool, for `tools/list`.
@@ -80,24 +81,9 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
 /// The file at `args.path`, or `war3map.w3r` (or `args.path`) inside
 /// `args.archive`.
 fn open(args: &Value) -> Result<Regions, String> {
-    let archive = args.get("archive").and_then(Value::as_str);
-    let path = match (args.get("path").and_then(Value::as_str), archive) {
-        (Some(p), _) => p,
-        (None, Some(_)) => "war3map.w3r",
-        (None, None) => return Err("`path` is missing".into()),
-    };
+    let (path, archive) = crate::source::file(args, "war3map.w3r")?;
     let bytes = crate::source::read_bytes(path, archive)?;
     w3r_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))
-}
-
-/// `value` as the shortest decimal that reads back as it.
-fn number(value: f32) -> Value {
-    value
-        .to_string()
-        .parse::<f64>()
-        .ok()
-        .and_then(serde_json::Number::from_f64)
-        .map_or(Value::Null, Value::Number)
 }
 
 fn region_json(r: &Region) -> Value {
@@ -198,12 +184,6 @@ fn apply(file: &Regions, region: &mut Region, at: usize, values: &Map<String, Va
     Ok(())
 }
 
-fn values(args: &Value) -> Result<&Map<String, Value>, String> {
-    args.get("values")
-        .and_then(Value::as_object)
-        .ok_or("`values` is an object".into())
-}
-
 fn set(file: &mut Regions, args: &Value) -> Result<Value, String> {
     let i = find(file, args)?;
     let mut region = file.regions[i].clone();
@@ -255,11 +235,7 @@ fn change(
     };
     let mut out = change(&mut file, args)?;
     let bytes = file.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-    if new {
-        std::fs::write(path, bytes).map_err(|e| format!("{path}: {e}"))?;
-    } else {
-        crate::source::write(path, bytes)?;
-    }
+    crate::source::write_made(path, new, bytes)?;
     out["count"] = json!(file.regions.len());
     Ok(out)
 }

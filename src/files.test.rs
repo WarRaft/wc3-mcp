@@ -62,16 +62,13 @@ fn files_found_and_names_by_a_mask() {
 #[test]
 fn the_paths_a_map_names_that_nothing_has() {
     let (dir, layers) = setup("missing");
+    let mut masked = layers.clone();
+    masked["mask"] = json!("WAR3MAP*.J");
+    assert_eq!(run("game_find", masked).unwrap()["names"], json!(["war3map.j"]), "a mask, any case");
     let r = run("game_missing", layers.clone()).unwrap();
     let paths: Vec<&str> = r["missing"].as_array().unwrap().iter().map(|m| m["path"].as_str().unwrap()).collect();
     // Footman.mdx is the game's .mdl, Mine.blp the map's .tga; a comment's isn't a path.
     assert_eq!(paths, ["war3mapImported\\Gone.mdx", "Music\\Lost.mp3"], "{r}");
     assert_eq!(r["missing"][0]["at"], "war3map.j:3", "{r}");
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn masks() {
-    assert!(matches(b"Units\\*.slk", b"units\\UnitBalance.slk"));
-    assert!(matches(b"?a*", b"war3map.j") && !matches(b"*.slk", b"a.txt"));
 }
