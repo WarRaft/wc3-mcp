@@ -679,6 +679,29 @@ struct Timer {
     turn: u64,
 }
 
+/// An event a trigger was registered for, of those the host makes.
+#[derive(Clone, Copy)]
+enum Registered {
+    /// `TriggerRegisterUnitEvent(t, u, EVENT_UNIT_DEATH)`.
+    UnitDeath(u32),
+    /// `TriggerRegisterPlayerUnitEvent(t, p, EVENT_PLAYER_UNIT_DEATH, f)`.
+    PlayerUnitDeath { player: u32, filter: Option<u32> },
+    /// `TriggerRegisterDeathEvent(t, w)`: a unit's or destructable's.
+    WidgetDeath(u32),
+    /// `TriggerRegisterEnterRegion`, `TriggerRegisterLeaveRegion`.
+    Region { region: u32, filter: Option<u32>, enter: bool },
+}
+
+/// An event's responses (GetTriggerUnit ...): none outside one.
+#[derive(Clone, Copy, Default)]
+struct Responses {
+    unit: u32,
+    widget: u32,
+    player: u32,
+    region: u32,
+    event: u32,
+}
+
 /// What happens at a time.
 enum Event {
     /// A timer's expiry (its turn).
@@ -713,6 +736,13 @@ pub struct Virtual {
     enumerated: Vec<u32>,
     /// The trigger running, the timer expired: the innermost last.
     triggering: Vec<u32>,
+    /// Triggers' events the host makes, in the order registered.
+    registered: Vec<(u32, Registered)>,
+    /// Regions: their rects (a cell one of 32).
+    regions: HashMap<u32, Vec<[f32; 4]>>,
+    /// The event's responses: the innermost last (TriggerExecute keeps
+    /// its caller's, as the game).
+    responses: Vec<Responses>,
     expired: Vec<u32>,
     /// The game's time (seconds) and what's to come, by time then order.
     now: f64,
@@ -895,6 +925,89 @@ impl Virtual {
         h.and_then(|h| self.rects.get(h)).copied().unwrap_or([0.0; 4])
     }
 
+    /// The object of `Convert*(n)` (common.j's constants are made of it).
+    fn converted(&mut self, native: &str, n: i32) -> u32 {
+        let key = format!("{native}({n})");
+        if let Some(&o) = self.same.get(&key) {
+            return o;
+        }
+        let o = self.object(Call { native: native.into(), args: vec![Arg::Text(n.to_string())] });
+        self.objects[o as usize - 1].number = Some(n);
+        self.same.insert(key, o);
+        o
+    }
+
+    /// Whether object `h` is `native(n)`.
+    fn is(&self, h: Option<u32>, native: &str, n: i32) -> bool {
+        h.is_some_and(|h| {
+            let o = &self.objects[h as usize - 1];
+            o.made.native == native && o.number == Some(n)
+        })
+    }
+
+    /// Whether a filter (a boolexpr, none: all) passes `h`.
+    fn passes(&mut self, vm: &Vm, filter: Option<u32>, h: u32, what: &str) -> bool {
+        let Some(f) = filter.and_then(|b| self.codes.get(&b).copied()) else { return true };
+        self.enumerated.push(h);
+        let v = self.run(vm, f, Vec::new(), what);
+        self.enumerated.pop();
+        v == Some(Value::Bool(true))
+    }
+
+    fn in_region(&self, region: u32, x: f32, y: f32) -> bool {
+        self.regions.get(&region).is_some_and(|l| l.iter().any(|b| x >= b[0] && y >= b[1] && x <= b[2] && y <= b[3]))
+    }
+
+    /// Fires `t` with these responses.
+    fn fire_with(&mut self, vm: &Vm, t: u32, r: Responses, what: &str) {
+        self.responses.push(r);
+        self.fire(vm, t, what);
+        self.responses.pop();
+    }
+
+    /// A widget died: the triggers of its death fire (the unit's, its
+    /// owner's units', the widget's), in the order registered.
+    fn died(&mut self, vm: &Vm, h: u32) {
+        let Some(w) = self.widgets.get_mut(&h) else { return };
+        if !w.alive {
+            return;
+        }
+        w.alive = false;
+        let w = *w;
+        for (t, reg) in self.registered.clone() {
+            let (fires, event) = match reg {
+                Registered::UnitDeath(u) => (u == h, self.converted("ConvertUnitEvent", 53)),
+                Registered::PlayerUnitDeath { player, filter } => {
+                    (w.kind == Kind::Unit && w.owner == player && self.passes(vm, filter, h, "a death event's filter"), self.converted("ConvertPlayerUnitEvent", 20))
+                }
+                Registered::WidgetDeath(x) => (x == h, self.converted("ConvertWidgetEvent", 89)),
+                Registered::Region { .. } => (false, 0),
+            };
+            if fires {
+                let unit = if w.kind == Kind::Unit { h } else { 0 };
+                self.fire_with(vm, t, Responses { unit, widget: h, player: if unit != 0 { w.owner } else { 0 }, region: 0, event }, "a death event");
+            }
+        }
+    }
+
+    /// A unit came to its place from `from` (none: made there): the
+    /// regions it entered and left fire their triggers.
+    fn moved(&mut self, vm: &Vm, h: u32, from: Option<(f32, f32)>) {
+        let Some(w) = self.widgets.get(&h).copied() else { return };
+        if w.kind != Kind::Unit {
+            return;
+        }
+        for (t, reg) in self.registered.clone() {
+            let Registered::Region { region, filter, enter } = reg else { continue };
+            let was = from.is_some_and(|(x, y)| self.in_region(region, x, y));
+            let is = self.in_region(region, w.x, w.y);
+            if was != is && is == enter && self.passes(vm, filter, h, "a region event's filter") {
+                let event = self.converted("ConvertGameEvent", if enter { 5 } else { 6 });
+                self.fire_with(vm, t, Responses { unit: h, widget: h, player: w.owner, region, event }, "a region event");
+            }
+        }
+    }
+
     /// A trigger fired by an event: its conditions, then (all true) its
     /// actions; nothing while it's off.
     fn fire(&mut self, vm: &Vm, t: u32, what: &str) {
@@ -950,16 +1063,18 @@ impl Virtual {
                         self.timers.insert(h, tm);
                     }
                     self.expired.push(h);
+                    self.responses.push(Responses::default());
                     if let Some(f) = tm.code {
                         self.run(vm, f, Vec::new(), "a timer's function");
                     }
                     for trig in self.on_expire.get(&h).cloned().unwrap_or_default() {
                         self.fire(vm, trig, "a timer's trigger");
                     }
+                    self.responses.pop();
                     self.expired.pop();
                 }
                 Event::Periodic { trigger, timeout, periodic } => {
-                    self.fire(vm, trigger, "a trigger's timer event");
+                    self.fire_with(vm, trigger, Responses::default(), "a trigger's timer event");
                     if periodic {
                         self.at_time(self.now + timeout.max(0.0001), Event::Periodic { trigger, timeout, periodic });
                     }
@@ -1036,6 +1151,9 @@ impl Host for Virtual {
         let r = |k: usize| args.get(k).map(real).unwrap_or(0.0);
         let i = |k: usize| args.get(k).map(int).unwrap_or(0);
         let w = |s: &Self, k: usize| h(k).and_then(|h| s.widgets.get(&h).copied());
+        // What's done after the call is kept: a death, a move.
+        let mut dies: Option<u32> = None;
+        let mut came: Option<(f32, f32)> = None;
         let value = match name.as_str() {
             "TriggerSleepAction" => {
                 self.sleep = Some(self.now + r(0).max(0.0) as f64);
@@ -1199,6 +1317,73 @@ impl Host for Virtual {
                 self.each(vm, code(1), m, &what());
                 Value::Unset
             }
+            "GetTriggerUnit" | "GetDyingUnit" | "GetEnteringUnit" | "GetLeavingUnit" | "GetTriggerWidget" | "GetTriggerDestructable" | "GetTriggeringRegion" | "GetTriggerPlayer" | "GetTriggerEventId" | "GetKillingUnit" => {
+                let e = self.responses.last().copied().unwrap_or_default();
+                return Ok(Value::Handle(match name.as_str() {
+                    "GetTriggerUnit" | "GetDyingUnit" | "GetEnteringUnit" | "GetLeavingUnit" => e.unit,
+                    "GetTriggerWidget" => e.widget,
+                    "GetTriggerDestructable" => if e.unit == 0 { e.widget } else { 0 },
+                    "GetTriggeringRegion" => e.region,
+                    "GetTriggerPlayer" => e.player,
+                    "GetTriggerEventId" => e.event,
+                    // No unit kills here.
+                    _ => 0,
+                }));
+            }
+            "TriggerRegisterUnitEvent" => {
+                if let (Some(t), Some(u)) = (h(0), h(1)) {
+                    if self.is(h(2), "ConvertUnitEvent", 53) {
+                        self.registered.push((t, Registered::UnitDeath(u)));
+                    }
+                }
+                Value::Unset
+            }
+            "TriggerRegisterPlayerUnitEvent" => {
+                if let (Some(t), Some(p)) = (h(0), h(1)) {
+                    if self.is(h(2), "ConvertPlayerUnitEvent", 20) {
+                        self.registered.push((t, Registered::PlayerUnitDeath { player: p, filter: h(3) }));
+                    }
+                }
+                Value::Unset
+            }
+            "TriggerRegisterDeathEvent" => {
+                if let (Some(t), Some(w)) = (h(0), h(1)) {
+                    self.registered.push((t, Registered::WidgetDeath(w)));
+                }
+                Value::Unset
+            }
+            "TriggerRegisterEnterRegion" | "TriggerRegisterLeaveRegion" => {
+                if let (Some(t), Some(region)) = (h(0), h(1)) {
+                    self.registered.push((t, Registered::Region { region, filter: h(2), enter: name == "TriggerRegisterEnterRegion" }));
+                }
+                Value::Unset
+            }
+            "CreateRegion" => {
+                let o = self.object(call);
+                self.regions.insert(o, Vec::new());
+                return Ok(Value::Handle(o));
+            }
+            "RegionAddRect" | "RegionClearRect" | "RegionAddCell" | "RegionClearCell" | "RegionAddCellAtLoc" | "RegionClearCellAtLoc" => {
+                if let Some(g) = h(0) {
+                    let b = match name.as_str() {
+                        "RegionAddRect" | "RegionClearRect" => self.rect(h(1).as_ref()),
+                        _ => {
+                            let (x, y) = if name.ends_with("AtLoc") { self.location(h(1).as_ref()) } else { (r(1), r(2)) };
+                            let (cx, cy) = ((x / 32.0).floor() * 32.0, (y / 32.0).floor() * 32.0);
+                            [cx, cy, cx + 32.0, cy + 32.0]
+                        }
+                    };
+                    let l = self.regions.entry(g).or_default();
+                    if name.starts_with("RegionAdd") {
+                        l.push(b);
+                    } else {
+                        l.retain(|x| *x != b);
+                    }
+                }
+                Value::Unset
+            }
+            "IsUnitInRegion" => return Ok(Value::Bool(matches!((h(0), w(self, 1)), (Some(g), Some(u)) if self.in_region(g, u.x, u.y)))),
+            "IsPointInRegion" => return Ok(Value::Bool(h(0).is_some_and(|g| self.in_region(g, r(1), r(2))))),
             "GetEnumUnit" | "GetEnumPlayer" | "GetFilterUnit" | "GetFilterPlayer" | "GetEnumDestructable" | "GetFilterDestructable" | "GetEnumItem" | "GetFilterItem" => {
                 return Ok(Value::Handle(self.enumerated.last().copied().unwrap_or(0)));
             }
@@ -1308,6 +1493,7 @@ impl Host for Virtual {
                 };
                 let o = self.object(call);
                 self.widget(o, Kind::Unit, i(1), x, y, facing, h(0).unwrap_or(0), name != "CreateCorpse");
+                self.moved(vm, o, None);
                 return Ok(Value::Handle(o));
             }
             "CreateDestructable" | "CreateDestructableZ" | "CreateDeadDestructable" | "CreateDeadDestructableZ" => {
@@ -1328,9 +1514,16 @@ impl Host for Virtual {
                 Value::Unset
             }
             "KillUnit" | "KillDestructable" => {
-                if let Some(x) = h(0).and_then(|u| self.widgets.get_mut(&u)) {
-                    x.alive = false;
-                }
+                dies = h(0);
+                Value::Unset
+            }
+            // Life set to nothing: a death.
+            "SetWidgetLife" | "SetDestructableLife" if r(1) <= 0.0 => {
+                dies = h(0);
+                Value::Unset
+            }
+            "SetUnitState" if r(2) <= 0.0 && self.is(h(1), "ConvertUnitState", 0) => {
+                dies = h(0);
                 Value::Unset
             }
             "ReviveHero" | "ReviveHeroLoc" | "DestructableRestoreLife" => {
@@ -1346,6 +1539,7 @@ impl Host for Virtual {
                     _ => None,
                 };
                 if let Some(x) = h(0).and_then(|u| self.widgets.get_mut(&u)) {
+                    came = Some((x.x, x.y));
                     match (name.as_str(), at) {
                         (_, Some((a, b))) => (x.x, x.y) = (a, b),
                         ("SetUnitX", _) => x.x = r(1),
@@ -1413,6 +1607,12 @@ impl Host for Virtual {
                 None => self.world.push(call),
                 Some(&o) => self.objects[o as usize - 1].calls.push(call),
             }
+        }
+        if let Some(d) = dies {
+            self.died(vm, d);
+        }
+        if let (Some(u), Some(from)) = (h(0), came) {
+            self.moved(vm, u, Some(from));
         }
         Ok(value)
     }

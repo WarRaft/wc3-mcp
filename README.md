@@ -573,8 +573,25 @@ site (one run locally).
     waking from `TriggerSleepAction`; triggers fired by events run their
     conditions, then actions, unless disabled (`GetTriggeringTrigger`).
     `pending`: what's still to come. 2,000,000 events at most.
-  - **Not modelled:** the game's own events (a unit dies, enters a region,
-    a player types), orders, abilities, hashtables' values.
+  - **Deaths and regions:** triggers registered for a unit's death
+    (`TriggerRegisterUnitEvent` with `EVENT_UNIT_DEATH`), a player's
+    units' (`TriggerRegisterPlayerUnitEvent` with
+    `EVENT_PLAYER_UNIT_DEATH`, its filter run), a widget's
+    (`TriggerRegisterDeathEvent`: a destructable's, the item tables'), a
+    region entered or left (`TriggerRegisterEnterRegion`, `...Leave...`;
+    regions of rects and 32-cells: `RegionAddRect`, `RegionAddCell` ...).
+    A death is `KillUnit`, `KillDestructable` or life set to 0
+    (`SetUnitState` of `UNIT_STATE_LIFE`, `SetWidgetLife`,
+    `SetDestructableLife`), once; entering is a unit made inside or
+    moved over the edge (`SetUnitPosition`, `SetUnitX` ...). They fire in
+    the order registered, after the call that caused them, with their
+    responses (`GetTriggerUnit`, `GetDyingUnit`, `GetEnteringUnit`,
+    `GetLeavingUnit`, `GetTriggerWidget`, `GetTriggerDestructable`,
+    `GetTriggeringRegion`, `GetTriggerPlayer`, `GetTriggerEventId`;
+    null outside an event, `GetKillingUnit` always: nothing here kills).
+  - **Not modelled:** the other events of the game (a player types, a
+    unit is attacked, casts, picks an item), orders, abilities,
+    hashtables' values.
 - **Found with it (2026-12-15), Diablo III beta, World Editor's
   `war3map.j` against wc3-build's:** the same 17,058 objects, world
   calls and globals after 10 minutes of the game's time (units

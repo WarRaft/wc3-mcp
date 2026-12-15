@@ -394,3 +394,168 @@ endfunction
     // period left.
     assert_eq!(s.globals["udg_r"], "0.5");
 }
+
+const EVENTS: &str = "
+type agent extends handle
+type player extends agent
+type widget extends agent
+type unit extends widget
+type destructable extends widget
+type region extends agent
+type rect extends agent
+type boolexpr extends agent
+type filterfunc extends boolexpr
+type trigger extends agent
+type triggeraction extends handle
+type event extends agent
+type eventid extends handle
+type playerunitevent extends eventid
+type unitevent extends eventid
+type gamestate extends handle
+type unitstate extends handle
+globals
+    constant playerunitevent EVENT_PLAYER_UNIT_DEATH = ConvertPlayerUnitEvent(20)
+    constant unitevent EVENT_UNIT_DEATH = ConvertUnitEvent(53)
+    constant unitstate UNIT_STATE_LIFE = ConvertUnitState(0)
+endglobals
+native ConvertPlayerUnitEvent takes integer i returns playerunitevent
+native ConvertUnitEvent takes integer i returns unitevent
+native ConvertUnitState takes integer i returns unitstate
+native Player takes integer number returns player
+native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit
+native KillUnit takes unit u returns nothing
+native SetUnitState takes unit u, unitstate s, real v returns nothing
+native SetUnitPosition takes unit u, real x, real y returns nothing
+native GetUnitTypeId takes unit u returns integer
+native GetPlayerId takes player p returns integer
+native CreateDestructable takes integer objectid, real x, real y, real face, real scale, integer variation returns destructable
+native KillDestructable takes destructable d returns nothing
+native GetDestructableTypeId takes destructable d returns integer
+native Filter takes code func returns filterfunc
+native GetFilterUnit takes nothing returns unit
+native Rect takes real minx, real miny, real maxx, real maxy returns rect
+native CreateRegion takes nothing returns region
+native RegionAddRect takes region whichRegion, rect r returns nothing
+native IsUnitInRegion takes region whichRegion, unit whichUnit returns boolean
+native CreateTrigger takes nothing returns trigger
+native TriggerAddAction takes trigger whichTrigger, code actionFunc returns triggeraction
+native TriggerRegisterUnitEvent takes trigger whichTrigger, unit whichUnit, unitevent whichEvent returns event
+native TriggerRegisterPlayerUnitEvent takes trigger whichTrigger, player whichPlayer, playerunitevent whichPlayerUnitEvent, boolexpr filter returns event
+native TriggerRegisterDeathEvent takes trigger whichTrigger, widget whichWidget returns event
+native TriggerRegisterEnterRegion takes trigger whichTrigger, region whichRegion, boolexpr filter returns event
+native TriggerRegisterLeaveRegion takes trigger whichTrigger, region whichRegion, boolexpr filter returns event
+native GetTriggerUnit takes nothing returns unit
+native GetDyingUnit takes nothing returns unit
+native GetEnteringUnit takes nothing returns unit
+native GetLeavingUnit takes nothing returns unit
+native GetTriggerPlayer takes nothing returns player
+native GetTriggerWidget takes nothing returns widget
+native GetTriggerDestructable takes nothing returns destructable
+native GetTriggeringRegion takes nothing returns region
+native GetTriggerEventId takes nothing returns eventid
+";
+
+fn events(functions: &str, main: &str) -> State {
+    let src = format!(
+        "globals
+    string udg_log = \"\"
+    region udg_area = null
+endglobals
+{functions}
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+{main}
+endfunction
+"
+    );
+    let s = state(EVENTS.as_bytes(), b"", src.as_bytes(), 0.0).unwrap();
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    s
+}
+
+#[test]
+fn deaths_fire_unit_player_and_widget_events() {
+    let s = events(
+        "function Mine takes nothing returns nothing
+    set udg_log = udg_log + \"u\" + I2S(GetUnitTypeId(GetTriggerUnit()))
+endfunction
+function Any takes nothing returns nothing
+    if GetTriggerEventId() == EVENT_PLAYER_UNIT_DEATH then
+        set udg_log = udg_log + \"p\" + I2S(GetUnitTypeId(GetDyingUnit())) + \"/\" + I2S(GetPlayerId(GetTriggerPlayer()))
+    endif
+endfunction
+function Tree takes nothing returns nothing
+    set udg_log = udg_log + \"d\" + I2S(GetDestructableTypeId(GetTriggerDestructable()))
+endfunction
+function NotSeven takes nothing returns boolean
+    return GetUnitTypeId(GetFilterUnit()) != 7
+endfunction
+function I2S takes integer i returns string
+    if i == 1 then
+        return \"1\"
+    elseif i == 2 then
+        return \"2\"
+    elseif i == 3 then
+        return \"3\"
+    elseif i == 7 then
+        return \"7\"
+    endif
+    return \"0\"
+endfunction",
+        "    local unit a = CreateUnit(Player(2), 1, 0.0, 0.0, 0.0)
+    local unit b = CreateUnit(Player(2), 7, 0.0, 0.0, 0.0)
+    local unit c = CreateUnit(Player(3), 2, 0.0, 0.0, 0.0)
+    local destructable d = CreateDestructable(3, 0.0, 0.0, 0.0, 1.0, 0)
+    local trigger t = CreateTrigger()
+    local trigger p = CreateTrigger()
+    local trigger w = CreateTrigger()
+    call TriggerRegisterUnitEvent(t, a, EVENT_UNIT_DEATH)
+    call TriggerAddAction(t, function Mine)
+    call TriggerRegisterPlayerUnitEvent(p, Player(2), EVENT_PLAYER_UNIT_DEATH, Filter(function NotSeven))
+    call TriggerAddAction(p, function Any)
+    call TriggerRegisterDeathEvent(w, d)
+    call TriggerAddAction(w, function Tree)
+    call KillUnit(a)
+    call KillUnit(a)
+    call SetUnitState(b, UNIT_STATE_LIFE, 0.0)
+    call KillUnit(c)
+    call KillDestructable(d)
+    set udg_log = udg_log + \".\" + I2S(GetUnitTypeId(GetTriggerUnit()))",
+    );
+    // a: its own and its owner's (once: dead is dead); b filtered out; c
+    // another player's; the tree; no trigger unit outside an event.
+    assert_eq!(s.globals["udg_log"], "\"u1p1/2d3.0\"");
+}
+
+#[test]
+fn units_entering_and_leaving_a_region() {
+    let s = events(
+        "function In takes nothing returns nothing
+    if IsUnitInRegion(GetTriggeringRegion(), GetEnteringUnit()) then
+        set udg_log = udg_log + \"+\"
+    endif
+endfunction
+function Out takes nothing returns nothing
+    if GetLeavingUnit() != null then
+        set udg_log = udg_log + \"-\"
+    endif
+endfunction",
+        "    local trigger i = CreateTrigger()
+    local trigger o = CreateTrigger()
+    local unit u
+    set udg_area = CreateRegion()
+    call RegionAddRect(udg_area, Rect(0.0, 0.0, 100.0, 100.0))
+    call TriggerRegisterEnterRegion(i, udg_area, null)
+    call TriggerAddAction(i, function In)
+    call TriggerRegisterLeaveRegion(o, udg_area, null)
+    call TriggerAddAction(o, function Out)
+    set u = CreateUnit(Player(0), 1, 50.0, 50.0, 0.0)
+    call CreateUnit(Player(0), 1, 500.0, 50.0, 0.0)
+    call SetUnitPosition(u, 60.0, 60.0)
+    call SetUnitPosition(u, 200.0, 60.0)
+    call SetUnitPosition(u, 20.0, 20.0)",
+    );
+    // Made inside: entered; moved inside: nothing; out: left; back: entered.
+    assert_eq!(s.globals["udg_log"], "\"+-+\"");
+}
