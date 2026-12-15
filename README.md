@@ -544,22 +544,41 @@ site (one run locally).
   `with`: two files' functions the same / changed / moved / only in one;
   `function` with it: both trees and a line diff.
 - **`jass_state`:** `wc3_build::bytecode::strict` of common.j, Blizzard.j
-  and the script, run on jass-vm (globals, `config`, `main`, `waits`
-  rounds of waiting threads) with `Virtual`, a host with no game: an
+  and the script, run on jass-vm (globals, `config`, `main`, then
+  `seconds` of the game's time) with `Virtual`, a host with no game: an
   object per native that makes one, named at the end by the global
   holding it, else by the call that made it (objects inside by their
   names), the same names told apart by what was done to them (`#1`,
   `#2`), so order and handle numbers never matter; a call goes on its
   first object, else on nothing (`world`). Natives that read (`Get*`,
-  `Convert*`, `Is*`, `Player` ...) give one object per call; groups and
-  forces keep members (`ForGroup`, `ForForce`, `FirstOfGroup` ...);
-  triggers keep actions and conditions (`TriggerExecute`,
-  `TriggerEvaluate` run them, `ExecuteFunc` its function); numbers and
-  strings worked out, `GetRandom*` the lowest, the rest zero. Not
-  modelled: enumerations (no unit is found by GroupEnum*), timers.
+  `Convert*`, `Is*`, `Player` ...) give one object per call; numbers and
+  strings worked out, `GetRandom*` the lowest, the rest zero.
+  - **The map:** units, destructables, items (type, owner, place,
+    facing, alive; `CreateUnit*`, `Kill*`, `Remove*`, `SetUnitX` ...),
+    locations, rects (`GetWorldBounds` everything: the bounds aren't
+    known). Enumerations find them (`GroupEnumUnitsOfPlayer`, `...InRect`,
+    `...InRange(OfLoc)`, `...Counted`, `EnumDestructablesInRect`,
+    `EnumItemsInRect`; filters run, the group emptied first) in the
+    order of their places (x, y, type), never of their making: a build
+    may make them in another order. A unit's life 100 alive, 0 dead; of
+    its types only dead is known.
+  - **Groups and forces** keep members (`ForGroup`, `ForForce`,
+    `FirstOfGroup` ...); their calls and letting temporaries go
+    (`DestroyGroup`, `RemoveLocation` ...) and enumerations' calls aren't
+    the state (`bookkeeping`): a group a map's global holds (not
+    Blizzard.j's `bj_`) shows its members at the end.
+  - **Time:** a queue by time, then order: timers (`TimerStart`, pause,
+    resume, elapsed, remaining, `GetExpiredTimer`), triggers' timer
+    events (`TriggerRegisterTimerEvent`, `...ExpireEvent`), threads
+    waking from `TriggerSleepAction`; triggers fired by events run their
+    conditions, then actions, unless disabled (`GetTriggeringTrigger`).
+    `pending`: what's still to come. 2,000,000 events at most.
+  - **Not modelled:** the game's own events (a unit dies, enters a region,
+    a player types), orders, abilities, hashtables' values.
 - **Found with it (2026-12-15), Diablo III beta, World Editor's
-  `war3map.j` against wc3-build's:** the same 3776 objects, world calls
-  and globals after 30 rounds of waits, but for: 11 units' facing in the
+  `war3map.j` against wc3-build's:** the same 17,058 objects, world
+  calls and globals after 10 minutes of the game's time (units
+  enumerated, timers run), but for: 11 units' facing in the
   third decimal (`269.642` World Editor, `269.643` ours; over the 108
   Blizzard maps 1.5% of facings, always a value on the half: World Editor
   prints from its own degrees, not from the `.doo`'s radians, and no

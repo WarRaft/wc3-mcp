@@ -44,7 +44,7 @@ pub fn tools() -> Json {
         },
         {
             "name": "jass_state",
-            "description": "A map's script run as the game starts it, on jass-vm (wc3-run's VM) with a host that has no game: the globals set, `config`, `main` (with the initialization triggers it runs: TriggerExecute and TriggerEvaluate run the trigger's actions and conditions, ExecuteFunc its function), then `waits` rounds of the threads that waited woken. What it leaves is a virtual map: each object a native made (a unit, a trigger, a region ...) named by the call that made it (`CreateUnit(Player(10), 1848586288, 3416.8, 1501.9, 269.643)`; its handles in it by their names too), with every call made on it in order; the calls on nothing (SetCameraBounds ...); every global's value (an array's elements set) and what went wrong (a fault, the operations' limit). Natives that only read give the same object for the same call (Player(0), Convert*, Get*); values are a host's without a game: numbers and strings worked out (I2S, SubString, Sin ...), GetRandomInt its lowest, the rest zero, false or null; no unit is in a group, no timer runs. With `with` (another script, the same map) the two are compared: objects in one only, objects with other calls, calls on nothing in one only, globals of other values. The game's common.j and Blizzard.j from the project's game= and roots (or `game`, `roots`).",
+            "description": "A map's script run as the game starts it, on jass-vm (wc3-run's VM) with a host that has no game: the globals set, `config`, `main` (with the initialization triggers it runs: TriggerExecute and TriggerEvaluate run the trigger's actions and conditions, ExecuteFunc its function), then `seconds` of the game's time (timers, triggers' timer events, waits). What it leaves is a virtual map: each object a native made (a unit, a trigger, a timer ...) named by the global holding it (gg_trg_Init, udg_Hero[1]), else by the call that made it (`CreateUnit(Player(10), 1848586288, 3416.8, 1501.9, 269.643)`, its objects by their names), with every call made on it in order; the calls on nothing (SetCameraBounds ...); every global's value (an array's elements set) and what went wrong (a fault, the operations' limit). The host keeps units, destructables and items (type, owner, place, alive), locations and rects, so enumerations find them (GroupEnumUnitsOfPlayer, ...InRect, ...InRange, EnumDestructablesInRect, EnumItemsInRect; their filters run), in the order of their places, never of their making; groups and forces keep their members (ForGroup, ForForce, FirstOfGroup); triggers can be disabled. Natives that only read give the same object for the same call (Player(0), Convert*, Get*); values are a host's without a game: numbers and strings worked out (I2S, SubString, Sin ...), GetRandomInt its lowest, a unit's life 100 alive and 0 dead, the rest zero, false or null. With `with` (another script, the same map) the two are compared: objects in one only, objects with other calls, calls on nothing in one only, globals of other values. The game's common.j and Blizzard.j from the project's game= and roots (or `game`, `roots`).",
             "inputSchema": {"type": "object", "properties": {
                 "path": file("The script"),
                 "archive": {"type": "string", "description": "A map (.w3x, .w3m) to read `path` from"},
@@ -53,7 +53,7 @@ pub fn tools() -> Json {
                 "project": {"type": "string", "description": "A file or folder of the project whose game's scripts are used (default: the one `path` is in)"},
                 "game": source::game_schema(),
                 "roots": source::roots_schema(),
-                "waits": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Rounds of waking the threads that wait (TriggerSleepAction ...) after main (default 0)"},
+                "seconds": {"type": "number", "minimum": 0, "maximum": 36000, "description": "The game's time played after main (default 0: what's due at once): timers expire (their functions run, TimerStart's and TriggerRegisterTimerExpireEvent's), triggers' timer events fire (TriggerRegisterTimerEvent: elapsed time, periodic), threads that waited (TriggerSleepAction) go on, in the order of their times"},
                 "query": {"type": "string", "description": "Only objects and globals whose name has this, any case"},
                 "offset": {"type": "integer", "minimum": 0, "description": "Items to skip in each list (default 0)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Items to give at most in each list (default 50)"},
@@ -619,8 +619,7 @@ fn tree_tool(args: &Json) -> Result<Json, String> {
 
 // --------------------------------------------------------------- jass_state
 
-/// A native's argument as kept: a value written out, an object, a
-/// function.
+/// A native's argument as kept: a value written out, an object.
 #[derive(Clone)]
 enum Arg {
     Text(String),
@@ -639,10 +638,55 @@ struct Object {
     /// The call that made it.
     made: Call,
     calls: Vec<Call>,
-    /// A player's number (`Player(n)`).
-    player: Option<i32>,
+    /// The number it was made of: `Player(n)`'s, `ConvertUnitType(n)`'s.
+    number: Option<i32>,
     /// A group's units, a force's players.
     members: Vec<u32>,
+}
+
+/// What's on the map: a unit, a destructable, an item.
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Unit,
+    Destructable,
+    Item,
+}
+
+#[derive(Clone, Copy)]
+struct Widget {
+    kind: Kind,
+    /// Its type's rawcode.
+    ty: i32,
+    x: f32,
+    y: f32,
+    facing: f32,
+    /// A unit's owner (the player's object).
+    owner: u32,
+    alive: bool,
+}
+
+/// A timer: running from `start` for `timeout` (a paused one keeps
+/// `left`); `turn` counts its starts, so an expiry queued for an older
+/// start is let go.
+#[derive(Clone, Copy, Default)]
+struct Timer {
+    timeout: f64,
+    periodic: bool,
+    code: Option<u32>,
+    start: f64,
+    running: bool,
+    left: f64,
+    turn: u64,
+}
+
+/// What happens at a time.
+enum Event {
+    /// A timer's expiry (its turn).
+    Timer(u32, u64),
+    /// A thread waking.
+    Wake(Thread),
+    /// A trigger's timer event (`TriggerRegisterTimerEvent`).
+    Periodic { trigger: u32, timeout: f64, periodic: bool },
 }
 
 /// A map without the game: what natives were asked.
@@ -657,15 +701,33 @@ pub struct Virtual {
     codes: HashMap<u32, u32>,
     actions: HashMap<u32, Vec<u32>>,
     conditions: HashMap<u32, Vec<u32>>,
-    /// ForGroup's unit, ForForce's player: the innermost last.
+    /// Triggers disabled or destroyed.
+    off: HashSet<u32>,
+    /// Timers' triggers (`TriggerRegisterTimerExpireEvent`).
+    on_expire: HashMap<u32, Vec<u32>>,
+    widgets: HashMap<u32, Widget>,
+    locations: HashMap<u32, (f32, f32)>,
+    rects: HashMap<u32, [f32; 4]>,
+    timers: HashMap<u32, Timer>,
+    /// ForGroup's unit, a filter's, ForForce's player: the innermost last.
     enumerated: Vec<u32>,
-    waiting: Vec<Thread>,
+    /// The trigger running, the timer expired: the innermost last.
+    triggering: Vec<u32>,
+    expired: Vec<u32>,
+    /// The game's time (seconds) and what's to come, by time then order.
+    now: f64,
+    queue: BTreeMap<(u64, u64), Event>,
+    order: u64,
+    /// TriggerSleepAction's waking time for the thread that just waited.
+    sleep: Option<f64>,
     pub problems: Vec<String>,
     /// Threads run inside natives deep.
     depth: usize,
 }
 
 const LIMIT: u32 = 50_000_000;
+/// Events at most (a periodic timer of 0 seconds would never end).
+const EVENTS: usize = 2_000_000;
 
 fn real(v: &Value) -> f32 {
     if let Value::Real(r) = v { f32::from_bits(*r) } else { 0.0 }
@@ -683,9 +745,24 @@ fn str_value(s: &str) -> Value {
     Value::Str(Some(s.as_bytes().into()))
 }
 
+fn real_value(x: f32) -> Value {
+    Value::Real(x.to_bits())
+}
+
+/// Natives whose calls aren't the state: a group's or force's members
+/// (its members at the end are), an enumeration (what its function does
+/// is), and letting a temporary object go (a build may let go what World
+/// Editor's script leaks).
+fn bookkeeping(name: &str) -> bool {
+    matches!(
+        name,
+        "GroupAddUnit" | "GroupRemoveUnit" | "GroupClear" | "ForGroup" | "ForceAddPlayer" | "ForceRemovePlayer" | "ForceClear" | "ForForce" | "DestroyGroup" | "DestroyForce" | "RemoveLocation" | "RemoveRect" | "DestroyBoolExpr" | "DestroyCondition" | "DestroyFilter" | "EnumDestructablesInRect" | "EnumItemsInRect"
+    ) || name.starts_with("GroupEnum")
+}
+
 /// Natives that give what's asked of the game, not a new object.
 fn reads(name: &str) -> bool {
-    ["Get", "Convert", "Is", "Load", "Player", "Have", "Count"].iter().any(|p| name.starts_with(p)) || name == "OrderId"
+    ["Get", "Convert", "Is", "Load", "Player", "Have", "Count", "Timer"].iter().any(|p| name.starts_with(p)) || name == "OrderId"
 }
 
 fn arg(vm: &Vm, v: &Value) -> Arg {
@@ -714,14 +791,28 @@ fn render(c: &Call, names: &[String]) -> String {
     format!("{}({})", c.native, a.join(", "))
 }
 
+/// A time as the queue's key (microseconds).
+fn at(t: f64) -> u64 {
+    (t.max(0.0) * 1e6).round() as u64
+}
+
 impl Virtual {
     fn object(&mut self, made: Call) -> u32 {
-        self.objects.push(Object { made, calls: Vec::new(), player: None, members: Vec::new() });
+        self.objects.push(Object { made, calls: Vec::new(), number: None, members: Vec::new() });
         self.objects.len() as u32
     }
 
     fn members(&self, h: Option<&u32>) -> Vec<u32> {
         h.map(|h| self.objects[*h as usize - 1].members.clone()).unwrap_or_default()
+    }
+
+    fn number(&self, h: Option<&u32>) -> Option<i32> {
+        h.and_then(|h| self.objects[*h as usize - 1].number)
+    }
+
+    fn at_time(&mut self, t: f64, e: Event) {
+        self.order += 1;
+        self.queue.insert((at(t), self.order), e);
     }
 
     /// Runs `f` with `args` till it ends, waits (kept) or fails (said).
@@ -741,7 +832,8 @@ impl Virtual {
         match o {
             Outcome::Done(v) => Some(v),
             Outcome::Slept => {
-                self.waiting.push(t);
+                let when = self.sleep.take().unwrap_or(self.now);
+                self.at_time(when, Event::Wake(t));
                 None
             }
             Outcome::Limit => {
@@ -766,11 +858,122 @@ impl Virtual {
         }
     }
 
+    /// The widgets of `kind` that `place` takes, those `filter` (a
+    /// boolexpr) passes: in the map's order, by place (x, then y, then
+    /// type): never by when they were made, which a build may change.
+    fn found(&mut self, vm: &Vm, kind: Kind, place: impl Fn(&Widget) -> bool, filter: Option<u32>, what: &str) -> Vec<u32> {
+        let mut all: Vec<(u32, Widget)> = self.widgets.iter().filter(|(_, w)| w.kind == kind && place(w)).map(|(h, w)| (*h, *w)).collect();
+        all.sort_by(|a, b| a.1.x.total_cmp(&b.1.x).then(a.1.y.total_cmp(&b.1.y)).then(a.1.ty.cmp(&b.1.ty)).then(a.0.cmp(&b.0)));
+        let test = filter.and_then(|b| self.codes.get(&b).copied());
+        let mut out = Vec::new();
+        for (h, _) in all {
+            let pass = match test {
+                None => true,
+                Some(f) => {
+                    self.enumerated.push(h);
+                    let v = self.run(vm, f, Vec::new(), what);
+                    self.enumerated.pop();
+                    v == Some(Value::Bool(true))
+                }
+            };
+            if pass {
+                out.push(h);
+            }
+        }
+        out
+    }
+
+    fn widget(&mut self, h: u32, kind: Kind, ty: i32, x: f32, y: f32, facing: f32, owner: u32, alive: bool) {
+        self.widgets.insert(h, Widget { kind, ty, x, y, facing, owner, alive });
+    }
+
+    fn location(&self, h: Option<&u32>) -> (f32, f32) {
+        h.and_then(|h| self.locations.get(h)).copied().unwrap_or((0.0, 0.0))
+    }
+
+    fn rect(&self, h: Option<&u32>) -> [f32; 4] {
+        h.and_then(|h| self.rects.get(h)).copied().unwrap_or([0.0; 4])
+    }
+
+    /// A trigger fired by an event: its conditions, then (all true) its
+    /// actions; nothing while it's off.
+    fn fire(&mut self, vm: &Vm, t: u32, what: &str) {
+        if self.off.contains(&t) {
+            return;
+        }
+        self.triggering.push(t);
+        let mut pass = true;
+        for f in self.conditions.get(&t).cloned().unwrap_or_default() {
+            if self.run(vm, f, Vec::new(), what) != Some(Value::Bool(true)) {
+                pass = false;
+            }
+        }
+        if pass {
+            for f in self.actions.get(&t).cloned().unwrap_or_default() {
+                self.run(vm, f, Vec::new(), what);
+            }
+        }
+        self.triggering.pop();
+    }
+
+    /// The time till the queue's next event, played up to `end`.
+    fn play(&mut self, vm: &Vm, end: f64) {
+        let mut count = 0;
+        while let Some((&(t, k), _)) = self.queue.iter().next() {
+            if t > at(end) {
+                break;
+            }
+            count += 1;
+            if count > EVENTS {
+                self.problems.push(format!("{EVENTS} events by {:.3} s: stopped", self.now));
+                break;
+            }
+            let e = self.queue.remove(&(t, k)).unwrap();
+            self.now = t as f64 / 1e6;
+            match e {
+                Event::Wake(mut th) => {
+                    let o = vm.run(&mut th, self, LIMIT);
+                    self.outcome(o, th, "a thread that waited");
+                }
+                Event::Timer(h, turn) => {
+                    let Some(mut tm) = self.timers.get(&h).copied() else { continue };
+                    if tm.turn != turn || !tm.running {
+                        continue;
+                    }
+                    if tm.periodic {
+                        tm.start = self.now;
+                        self.timers.insert(h, tm);
+                        self.at_time(self.now + tm.timeout.max(0.0001), Event::Timer(h, turn));
+                    } else {
+                        tm.running = false;
+                        tm.left = 0.0;
+                        self.timers.insert(h, tm);
+                    }
+                    self.expired.push(h);
+                    if let Some(f) = tm.code {
+                        self.run(vm, f, Vec::new(), "a timer's function");
+                    }
+                    for trig in self.on_expire.get(&h).cloned().unwrap_or_default() {
+                        self.fire(vm, trig, "a timer's trigger");
+                    }
+                    self.expired.pop();
+                }
+                Event::Periodic { trigger, timeout, periodic } => {
+                    self.fire(vm, trigger, "a trigger's timer event");
+                    if periodic {
+                        self.at_time(self.now + timeout.max(0.0001), Event::Periodic { trigger, timeout, periodic });
+                    }
+                }
+            }
+        }
+        self.now = self.now.max(end);
+    }
+
     /// The pure natives, worked out.
     fn worked_out(name: &str, a: &[Value]) -> Option<Value> {
         let r = |i: usize| a.get(i).map(real).unwrap_or(0.0);
         let i = |k: usize| a.get(k).map(int).unwrap_or(0);
-        let f = |x: f32| Value::Real(x.to_bits());
+        let f = real_value;
         Some(match name {
             "I2S" => str_value(&i(0).to_string()),
             "R2S" => str_value(&format!("{:.3}", r(0))),
@@ -822,12 +1025,22 @@ impl Host for Virtual {
         let call = Call { native: name.clone(), args: args.iter().map(|a| arg(vm, a)).collect() };
         let what = || render(&call, &[]);
         let handles: Vec<u32> = args.iter().filter_map(|a| if let Value::Handle(h) = a { (*h != 0).then_some(*h) } else { None }).collect();
+        let h = |k: usize| match args.get(k) {
+            Some(Value::Handle(h)) if *h != 0 => Some(*h),
+            _ => None,
+        };
         let code = |k: usize| match args.get(k) {
             Some(Value::Code(Some(f))) => Some(*f),
             _ => None,
         };
+        let r = |k: usize| args.get(k).map(real).unwrap_or(0.0);
+        let i = |k: usize| args.get(k).map(int).unwrap_or(0);
+        let w = |s: &Self, k: usize| h(k).and_then(|h| s.widgets.get(&h).copied());
         let value = match name.as_str() {
-            "TriggerSleepAction" => return Err(Stop::Sleep(Value::Unset)),
+            "TriggerSleepAction" => {
+                self.sleep = Some(self.now + r(0).max(0.0) as f64);
+                return Err(Stop::Sleep(Value::Unset));
+            }
             "ExecuteFunc" => {
                 match args.first().and_then(string).and_then(|s| vm.program.function(&s)) {
                     Some(f) => {
@@ -838,23 +1051,22 @@ impl Host for Virtual {
                 Value::Unset
             }
             "Condition" | "Filter" => {
-                let h = self.object(call);
+                let o = self.object(call);
                 if let Some(f) = code(0) {
-                    self.codes.insert(h, f);
+                    self.codes.insert(o, f);
                 }
-                return Ok(Value::Handle(h));
+                return Ok(Value::Handle(o));
             }
+            // Triggers.
             "TriggerAddAction" => {
-                if let (Some(&t), Some(f)) = (handles.first(), code(1)) {
+                if let (Some(t), Some(f)) = (h(0), code(1)) {
                     self.actions.entry(t).or_default().push(f);
-                }
-                if let Some(&t) = handles.first() {
                     self.objects[t as usize - 1].calls.push(call.clone());
                 }
                 return Ok(Value::Handle(self.object(call)));
             }
             "TriggerAddCondition" => {
-                if let (Some(&t), Some(&b)) = (handles.first(), handles.get(1)) {
+                if let (Some(t), Some(b)) = (h(0), h(1)) {
                     if let Some(&f) = self.codes.get(&b) {
                         self.conditions.entry(t).or_default().push(f);
                     }
@@ -863,7 +1075,7 @@ impl Host for Virtual {
             }
             "TriggerEvaluate" => {
                 let mut all = true;
-                for f in handles.first().and_then(|t| self.conditions.get(t)).cloned().unwrap_or_default() {
+                for f in h(0).and_then(|t| self.conditions.get(&t)).cloned().unwrap_or_default() {
                     if self.run(vm, f, Vec::new(), &what()) != Some(Value::Bool(true)) {
                         all = false;
                     }
@@ -871,14 +1083,95 @@ impl Host for Virtual {
                 return Ok(Value::Bool(all));
             }
             "TriggerExecute" | "TriggerExecuteWait" => {
-                for f in handles.first().and_then(|t| self.actions.get(t)).cloned().unwrap_or_default() {
-                    self.run(vm, f, Vec::new(), &what());
+                if let Some(t) = h(0) {
+                    self.triggering.push(t);
+                    for f in self.actions.get(&t).cloned().unwrap_or_default() {
+                        self.run(vm, f, Vec::new(), &what());
+                    }
+                    self.triggering.pop();
                 }
                 return Ok(Value::Unset);
             }
+            "EnableTrigger" => {
+                if let Some(t) = h(0) {
+                    self.off.remove(&t);
+                }
+                Value::Unset
+            }
+            "DisableTrigger" | "DestroyTrigger" => {
+                if let Some(t) = h(0) {
+                    self.off.insert(t);
+                }
+                Value::Unset
+            }
+            "IsTriggerEnabled" => return Ok(Value::Bool(h(0).is_some_and(|t| !self.off.contains(&t)))),
+            "GetTriggeringTrigger" => return Ok(Value::Handle(self.triggering.last().copied().unwrap_or(0))),
+            "TriggerRegisterTimerEvent" => {
+                if let Some(t) = h(0) {
+                    let (timeout, periodic) = (r(1) as f64, matches!(args.get(2), Some(Value::Bool(true))));
+                    self.at_time(self.now + timeout, Event::Periodic { trigger: t, timeout, periodic });
+                }
+                Value::Unset
+            }
+            "TriggerRegisterTimerExpireEvent" => {
+                if let (Some(t), Some(tm)) = (h(0), h(1)) {
+                    self.on_expire.entry(tm).or_default().push(t);
+                }
+                Value::Unset
+            }
+            // Timers.
+            "CreateTimer" => {
+                let o = self.object(call);
+                self.timers.insert(o, Timer::default());
+                return Ok(Value::Handle(o));
+            }
+            "TimerStart" => {
+                if let Some(t) = h(0) {
+                    let mut tm = self.timers.get(&t).copied().unwrap_or_default();
+                    tm.turn += 1;
+                    (tm.timeout, tm.periodic, tm.code, tm.start, tm.running, tm.left) = (r(1).max(0.0) as f64, matches!(args.get(2), Some(Value::Bool(true))), code(3), self.now, true, 0.0);
+                    self.timers.insert(t, tm);
+                    self.at_time(self.now + tm.timeout, Event::Timer(t, tm.turn));
+                }
+                Value::Unset
+            }
+            "PauseTimer" | "DestroyTimer" => {
+                if let Some(t) = h(0) {
+                    if let Some(tm) = self.timers.get_mut(&t) {
+                        if tm.running {
+                            tm.left = (tm.start + tm.timeout - self.now).max(0.0);
+                        }
+                        tm.running = false;
+                        tm.turn += 1;
+                    }
+                }
+                Value::Unset
+            }
+            "ResumeTimer" => {
+                if let Some(t) = h(0) {
+                    if let Some(mut tm) = self.timers.get(&t).copied().filter(|tm| !tm.running) {
+                        tm.turn += 1;
+                        tm.running = true;
+                        tm.start = self.now - (tm.timeout - tm.left);
+                        self.timers.insert(t, tm);
+                        self.at_time(self.now + tm.left, Event::Timer(t, tm.turn));
+                    }
+                }
+                Value::Unset
+            }
+            "TimerGetElapsed" | "TimerGetRemaining" | "TimerGetTimeout" => {
+                let tm = h(0).and_then(|t| self.timers.get(&t).copied()).unwrap_or_default();
+                let left = if tm.running { (tm.start + tm.timeout - self.now).max(0.0) } else { tm.left };
+                return Ok(real_value(match name.as_str() {
+                    "TimerGetElapsed" => (tm.timeout - left) as f32,
+                    "TimerGetRemaining" => left as f32,
+                    _ => tm.timeout as f32,
+                }));
+            }
+            "GetExpiredTimer" => return Ok(Value::Handle(self.expired.last().copied().unwrap_or(0))),
             // Groups and forces: their members.
             "GroupAddUnit" | "ForceAddPlayer" => {
-                if let (Some(&g), Some(&u)) = (handles.first(), handles.get(1)) {
+                if let (Some(g), Some(u)) = (h(0), h(1)) {
                     let m = &mut self.objects[g as usize - 1].members;
                     if !m.contains(&u) {
                         m.push(u);
@@ -887,51 +1180,238 @@ impl Host for Virtual {
                 Value::Unset
             }
             "GroupRemoveUnit" | "ForceRemovePlayer" => {
-                if let (Some(&g), Some(&u)) = (handles.first(), handles.get(1)) {
+                if let (Some(g), Some(u)) = (h(0), h(1)) {
                     self.objects[g as usize - 1].members.retain(|&x| x != u);
                 }
                 Value::Unset
             }
             "GroupClear" | "ForceClear" => {
-                if let Some(&g) = handles.first() {
+                if let Some(g) = h(0) {
                     self.objects[g as usize - 1].members.clear();
                 }
                 Value::Unset
             }
-            "FirstOfGroup" => return Ok(Value::Handle(self.members(handles.first()).first().copied().unwrap_or(0))),
-            "CountUnitsInGroup" => return Ok(Value::Int(self.members(handles.first()).len() as i32)),
-            "IsUnitInGroup" | "IsPlayerInForce" => return Ok(Value::Bool(handles.len() == 2 && self.members(handles.get(1)).contains(&handles[0]))),
+            "FirstOfGroup" => return Ok(Value::Handle(self.members(h(0).as_ref()).first().copied().unwrap_or(0))),
+            "CountUnitsInGroup" => return Ok(Value::Int(self.members(h(0).as_ref()).len() as i32)),
+            "IsUnitInGroup" | "IsPlayerInForce" => return Ok(Value::Bool(matches!((h(0), h(1)), (Some(u), Some(g)) if self.members(Some(&g)).contains(&u)))),
             "ForGroup" | "ForForce" => {
-                let m = self.members(handles.first());
+                let m = self.members(h(0).as_ref());
                 self.each(vm, code(1), m, &what());
                 Value::Unset
             }
-            "GetEnumUnit" | "GetEnumPlayer" | "GetFilterUnit" | "GetFilterPlayer" => return Ok(Value::Handle(self.enumerated.last().copied().unwrap_or(0))),
-            "GetPlayerId" => return Ok(Value::Int(handles.first().and_then(|h| self.objects[*h as usize - 1].player).unwrap_or(0))),
+            "GetEnumUnit" | "GetEnumPlayer" | "GetFilterUnit" | "GetFilterPlayer" | "GetEnumDestructable" | "GetFilterDestructable" | "GetEnumItem" | "GetFilterItem" => {
+                return Ok(Value::Handle(self.enumerated.last().copied().unwrap_or(0)));
+            }
+            "GetPlayerId" => return Ok(Value::Int(self.number(h(0).as_ref()).unwrap_or(0))),
+            // Enumerations: the group emptied first, as the game's.
+            "GroupEnumUnitsOfPlayer" | "GroupEnumUnitsInRect" | "GroupEnumUnitsInRectCounted" | "GroupEnumUnitsInRange" | "GroupEnumUnitsInRangeCounted" | "GroupEnumUnitsInRangeOfLoc" | "GroupEnumUnitsInRangeOfLocCounted" => {
+                let Some(g) = h(0) else { return Ok(Value::Unset) };
+                let (x, y) = match name.as_str() {
+                    "GroupEnumUnitsInRange" | "GroupEnumUnitsInRangeCounted" => (r(1), r(2)),
+                    _ => self.location(h(1).as_ref()),
+                };
+                let (owner, rect) = (h(1).unwrap_or(0), self.rect(h(1).as_ref()));
+                let (filter, place): (Option<u32>, Box<dyn Fn(&Widget) -> bool>) = match name.as_str() {
+                    "GroupEnumUnitsOfPlayer" => (h(2), Box::new(move |w: &Widget| w.owner == owner)),
+                    "GroupEnumUnitsInRect" | "GroupEnumUnitsInRectCounted" => (h(2), Box::new(move |w: &Widget| w.x >= rect[0] && w.y >= rect[1] && w.x <= rect[2] && w.y <= rect[3])),
+                    "GroupEnumUnitsInRange" | "GroupEnumUnitsInRangeCounted" => {
+                        let d = r(3);
+                        (h(4), Box::new(move |w: &Widget| (w.x - x).powi(2) + (w.y - y).powi(2) <= d * d))
+                    }
+                    _ => {
+                        let d = r(2);
+                        (h(3), Box::new(move |w: &Widget| (w.x - x).powi(2) + (w.y - y).powi(2) <= d * d))
+                    }
+                };
+                let mut found = self.found(vm, Kind::Unit, place, filter, &what());
+                if name.ends_with("Counted") {
+                    let most = i(args.len() - 1).max(0) as usize;
+                    found.truncate(most);
+                }
+                self.objects[g as usize - 1].members = found;
+                Value::Unset
+            }
+            "EnumDestructablesInRect" | "EnumItemsInRect" => {
+                let rect = self.rect(h(0).as_ref());
+                let kind = if name == "EnumItemsInRect" { Kind::Item } else { Kind::Destructable };
+                let found = self.found(vm, kind, move |w| w.x >= rect[0] && w.y >= rect[1] && w.x <= rect[2] && w.y <= rect[3], h(1), &what());
+                self.each(vm, code(2), found, &what());
+                Value::Unset
+            }
+            // Places.
+            "Location" => {
+                let o = self.object(call);
+                self.locations.insert(o, (r(0), r(1)));
+                return Ok(Value::Handle(o));
+            }
+            "MoveLocation" => {
+                if let Some(l) = h(0) {
+                    self.locations.insert(l, (r(1), r(2)));
+                }
+                Value::Unset
+            }
+            "GetLocationX" => return Ok(real_value(self.location(h(0).as_ref()).0)),
+            "GetLocationY" => return Ok(real_value(self.location(h(0).as_ref()).1)),
+            "Rect" | "RectFromLoc" | "GetWorldBounds" => {
+                let b = match name.as_str() {
+                    "Rect" => [r(0), r(1), r(2), r(3)],
+                    "RectFromLoc" => {
+                        let (a, b) = (self.location(h(0).as_ref()), self.location(h(1).as_ref()));
+                        [a.0, a.1, b.0, b.1]
+                    }
+                    // The map's bounds aren't known: everything.
+                    _ => [f32::MIN, f32::MIN, f32::MAX, f32::MAX],
+                };
+                let o = self.object(call);
+                self.rects.insert(o, b);
+                return Ok(Value::Handle(o));
+            }
+            "SetRect" | "SetRectFromLoc" => {
+                if let Some(o) = h(0) {
+                    let b = if name == "SetRect" {
+                        [r(1), r(2), r(3), r(4)]
+                    } else {
+                        let (a, b) = (self.location(h(1).as_ref()), self.location(h(2).as_ref()));
+                        [a.0, a.1, b.0, b.1]
+                    };
+                    self.rects.insert(o, b);
+                }
+                Value::Unset
+            }
+            "MoveRectTo" | "MoveRectToLoc" => {
+                if let Some(o) = h(0) {
+                    let (x, y) = if name == "MoveRectTo" { (r(1), r(2)) } else { self.location(h(1).as_ref()) };
+                    let b = self.rect(Some(&o));
+                    let (hw, hh) = ((b[2] - b[0]) / 2.0, (b[3] - b[1]) / 2.0);
+                    self.rects.insert(o, [x - hw, y - hh, x + hw, y + hh]);
+                }
+                Value::Unset
+            }
+            "GetRectMinX" | "GetRectMinY" | "GetRectMaxX" | "GetRectMaxY" | "GetRectCenterX" | "GetRectCenterY" => {
+                let b = self.rect(h(0).as_ref());
+                return Ok(real_value(match name.as_str() {
+                    "GetRectMinX" => b[0],
+                    "GetRectMinY" => b[1],
+                    "GetRectMaxX" => b[2],
+                    "GetRectMaxY" => b[3],
+                    "GetRectCenterX" => (b[0] + b[2]) / 2.0,
+                    _ => (b[1] + b[3]) / 2.0,
+                }));
+            }
+            // Units, destructables, items.
+            "CreateUnit" | "CreateUnitAtLoc" | "CreateCorpse" => {
+                let (x, y, facing) = if name == "CreateUnitAtLoc" {
+                    let (x, y) = self.location(h(2).as_ref());
+                    (x, y, r(3))
+                } else {
+                    (r(2), r(3), r(4))
+                };
+                let o = self.object(call);
+                self.widget(o, Kind::Unit, i(1), x, y, facing, h(0).unwrap_or(0), name != "CreateCorpse");
+                return Ok(Value::Handle(o));
+            }
+            "CreateDestructable" | "CreateDestructableZ" | "CreateDeadDestructable" | "CreateDeadDestructableZ" => {
+                let facing = if name.ends_with('Z') { r(4) } else { r(3) };
+                let o = self.object(call);
+                self.widget(o, Kind::Destructable, i(0), r(1), r(2), facing, 0, !name.starts_with("CreateDead"));
+                return Ok(Value::Handle(o));
+            }
+            "CreateItem" => {
+                let o = self.object(call);
+                self.widget(o, Kind::Item, i(0), r(1), r(2), 0.0, 0, true);
+                return Ok(Value::Handle(o));
+            }
+            "RemoveUnit" | "RemoveDestructable" | "RemoveItem" => {
+                if let Some(u) = h(0) {
+                    self.widgets.remove(&u);
+                }
+                Value::Unset
+            }
+            "KillUnit" | "KillDestructable" => {
+                if let Some(x) = h(0).and_then(|u| self.widgets.get_mut(&u)) {
+                    x.alive = false;
+                }
+                Value::Unset
+            }
+            "ReviveHero" | "ReviveHeroLoc" | "DestructableRestoreLife" => {
+                if let Some(x) = h(0).and_then(|u| self.widgets.get_mut(&u)) {
+                    x.alive = true;
+                }
+                Value::Unset
+            }
+            "SetUnitPosition" | "SetUnitPositionLoc" | "SetUnitX" | "SetUnitY" | "SetItemPosition" => {
+                let at = match name.as_str() {
+                    "SetUnitPositionLoc" => Some(self.location(h(1).as_ref())),
+                    "SetUnitPosition" | "SetItemPosition" => Some((r(1), r(2))),
+                    _ => None,
+                };
+                if let Some(x) = h(0).and_then(|u| self.widgets.get_mut(&u)) {
+                    match (name.as_str(), at) {
+                        (_, Some((a, b))) => (x.x, x.y) = (a, b),
+                        ("SetUnitX", _) => x.x = r(1),
+                        _ => x.y = r(1),
+                    }
+                }
+                Value::Unset
+            }
+            "SetUnitFacing" | "SetUnitFacingTimed" => {
+                if let Some(x) = h(0).and_then(|u| self.widgets.get_mut(&u)) {
+                    x.facing = r(1);
+                }
+                Value::Unset
+            }
+            "SetUnitOwner" => {
+                if let (Some(x), Some(p)) = (h(0).and_then(|u| self.widgets.get_mut(&u)), h(1)) {
+                    x.owner = p;
+                }
+                Value::Unset
+            }
+            "GetUnitX" | "GetDestructableX" | "GetItemX" | "GetWidgetX" => return Ok(real_value(w(self, 0).map_or(0.0, |w| w.x))),
+            "GetUnitY" | "GetDestructableY" | "GetItemY" | "GetWidgetY" => return Ok(real_value(w(self, 0).map_or(0.0, |w| w.y))),
+            "GetUnitFacing" => return Ok(real_value(w(self, 0).map_or(0.0, |w| w.facing))),
+            "GetUnitTypeId" | "GetDestructableTypeId" | "GetItemTypeId" => return Ok(Value::Int(w(self, 0).map_or(0, |w| w.ty))),
+            "GetOwningPlayer" => return Ok(Value::Handle(w(self, 0).map_or(0, |w| w.owner))),
+            "GetUnitLoc" => {
+                let at = w(self, 0).map_or((0.0, 0.0), |w| (w.x, w.y));
+                let o = self.object(call);
+                self.locations.insert(o, at);
+                return Ok(Value::Handle(o));
+            }
+            // A unit's life: 100 alive, 0 dead; a type: only dead is known.
+            "GetUnitState" => return Ok(real_value(if self.number(h(1).as_ref()).is_some_and(|s| s <= 1) && w(self, 0).is_some_and(|w| w.alive) { 100.0 } else { 0.0 })),
+            "GetWidgetLife" | "GetDestructableLife" | "GetDestructableMaxLife" => return Ok(real_value(if w(self, 0).is_some_and(|w| w.alive) { 100.0 } else { 0.0 })),
+            "IsUnitType" => return Ok(Value::Bool(self.number(h(1).as_ref()) == Some(1) && w(self, 0).is_some_and(|w| !w.alive))),
             _ => match returns {
                 Ty::Handle if reads(&name) => {
                     let key = format!("{}({})", name, call.args.iter().map(|a| match a { Arg::Text(t) => t.clone(), Arg::Object(h) => format!("#{h}") }).collect::<Vec<_>>().join(", "));
-                    if let Some(&h) = self.same.get(&key) {
-                        return Ok(Value::Handle(h));
+                    if let Some(&o) = self.same.get(&key) {
+                        return Ok(Value::Handle(o));
                     }
-                    let h = self.object(call);
-                    if name == "Player" {
-                        self.objects[h as usize - 1].player = Some(int(&args[0]));
+                    let o = self.object(call);
+                    if name == "Player" || name.starts_with("Convert") {
+                        self.objects[o as usize - 1].number = Some(i(0));
                     }
-                    self.same.insert(key, h);
-                    return Ok(Value::Handle(h));
+                    self.same.insert(key, o);
+                    return Ok(Value::Handle(o));
                 }
                 Ty::Handle => return Ok(Value::Handle(self.object(call))),
                 t => t.zero(),
             },
         };
-        // A call that only reads changes nothing.
-        if !reads(&name) {
-            // On its first object (the unit SetUnitColor colours, not
-            // the colour), else on nothing.
+        // A call that only reads changes nothing. One that does goes on
+        // its first object (the unit SetUnitColor colours, not the
+        // colour), else on nothing.
+        // What a native kept here gives when it gives something (an
+        // event registered): a new object, else its type's zero.
+        let value = match (value, returns) {
+            (Value::Unset, Ty::Handle) => Value::Handle(self.object(call.clone())),
+            (Value::Unset, t) => t.zero(),
+            (v, _) => v,
+        };
+        if !reads(&name) && !bookkeeping(&name) {
             match handles.first() {
                 None => self.world.push(call),
-                Some(&h) => self.objects[h as usize - 1].calls.push(call),
+                Some(&o) => self.objects[o as usize - 1].calls.push(call),
             }
         }
         Ok(value)
@@ -955,17 +1435,19 @@ pub struct State {
     pub world: Vec<String>,
     pub globals: BTreeMap<String, String>,
     pub problems: Vec<String>,
-    pub waiting: usize,
+    /// What's still to come: timers, waiting threads.
+    pub pending: usize,
 }
 
-/// The program of `script` with the game's `common` and `blizzard`, run.
-pub fn state(common: &[u8], blizzard: &[u8], script: &[u8], waits: usize) -> Result<State, String> {
+/// The program of `script` with the game's `common` and `blizzard`, run:
+/// the globals, config, main, then `seconds` of the game's time.
+pub fn state(common: &[u8], blizzard: &[u8], script: &[u8], seconds: f64) -> Result<State, String> {
     let sources: Vec<(&str, &[u8])> = if blizzard.is_empty() { vec![("common.j", common), ("war3map.j", script)] } else { vec![("common.j", common), ("Blizzard.j", blizzard), ("war3map.j", script)] };
     let program = wc3_build::bytecode::strict(&sources)?;
-    Ok(run_program(program, waits))
+    Ok(run_program(program, seconds))
 }
 
-fn run_program(program: Program, waits: usize) -> State {
+fn run_program(program: Program, seconds: f64) -> State {
     let vm = Vm::new(Rc::new(program), IEEE);
     let mut host = Virtual::default();
     let init = vm.program.init;
@@ -978,12 +1460,7 @@ fn run_program(program: Program, waits: usize) -> State {
             None => host.problems.push(format!("no function {f}")),
         }
     }
-    for _ in 0..waits {
-        for mut t in std::mem::take(&mut host.waiting) {
-            let o = vm.run(&mut t, &mut host, LIMIT);
-            host.outcome(o, t, "a thread that waited");
-        }
-    }
+    host.play(&vm, seconds);
     // The globals' values.
     let mut values: Vec<(String, Value)> = Vec::new();
     for (g, d) in vm.program.globals.iter().enumerate() {
@@ -1008,6 +1485,9 @@ fn run_program(program: Program, waits: usize) -> State {
             holder.entry(*h).or_insert_with(|| n.clone());
         }
     }
+    // A group a global of the map holds (Blizzard.j's bj_ ones are its
+    // temporaries): its members are the state.
+    let kept: HashSet<u32> = values.iter().filter(|(n, _)| !n.starts_with("bj_")).filter_map(|(_, v)| if let Value::Handle(h) = v { Some(*h) } else { None }).collect();
     let mut names: Vec<String> = Vec::with_capacity(host.objects.len());
     for (i, o) in host.objects.iter().enumerate() {
         let n = holder.get(&(i as u32 + 1)).cloned().unwrap_or_else(|| render(&o.made, &names));
@@ -1022,7 +1502,16 @@ fn run_program(program: Program, waits: usize) -> State {
         if ids.len() < 2 {
             continue;
         }
-        let mut by: Vec<(String, usize)> = ids.iter().map(|&i| (host.objects[i].calls.iter().map(|c| render(c, &base)).collect::<Vec<_>>().join("\n"), i)).collect();
+        let mut by: Vec<(String, usize)> = ids
+            .iter()
+            .map(|&i| {
+                let o = &host.objects[i];
+                let held = kept.contains(&(i as u32 + 1));
+                let mut m: Vec<&str> = o.members.iter().filter(|_| held).map(|&h| base[h as usize - 1].as_str()).collect();
+                m.sort();
+                (format!("{}\n{}", o.calls.iter().map(|c| render(c, &base)).collect::<Vec<_>>().join("\n"), m.join(",")), i)
+            })
+            .collect();
         by.sort();
         for (k, (_, i)) in by.into_iter().enumerate() {
             names[i] = format!("{n} #{}", k + 1);
@@ -1030,7 +1519,16 @@ fn run_program(program: Program, waits: usize) -> State {
     }
     let mut objects = BTreeMap::new();
     for (i, o) in host.objects.iter().enumerate() {
-        objects.insert(names[i].clone(), o.calls.iter().map(|c| render(c, &names)).collect());
+        let mut calls: Vec<String> = o.calls.iter().map(|c| render(c, &names)).collect();
+        // A group's or force's members at the end, in their names' order:
+        // one a global holds (a temporary one World Editor's script leaks
+        // full, a build empties and lets go).
+        if !o.members.is_empty() && kept.contains(&(i as u32 + 1)) {
+            let mut m: Vec<&str> = o.members.iter().map(|&h| names[h as usize - 1].as_str()).collect();
+            m.sort();
+            calls.push(format!("members: {}", m.join(", ")));
+        }
+        objects.insert(names[i].clone(), calls);
     }
     let mut globals = BTreeMap::new();
     for (n, v) in values {
@@ -1041,7 +1539,7 @@ fn run_program(program: Program, waits: usize) -> State {
         globals.insert(n, s);
     }
     let world = host.world.iter().map(|c| render(c, &names)).collect();
-    State { objects, world, globals, problems: host.problems, waiting: host.waiting.len() }
+    State { objects, world, globals, problems: host.problems, pending: host.queue.len() }
 }
 
 /// The game's `common.j` and `Blizzard.j` for the call.
@@ -1067,8 +1565,8 @@ fn count(l: &[String]) -> HashMap<&str, i64> {
 
 fn state_tool(args: &Json) -> Result<Json, String> {
     let (common, blizzard) = game_scripts(args)?;
-    let waits = args.get("waits").and_then(Json::as_u64).unwrap_or(0) as usize;
-    let here = state(&common, &blizzard, &read_arg(args, "path", "archive")?, waits)?;
+    let seconds = args.get("seconds").and_then(Json::as_f64).unwrap_or(0.0);
+    let here = state(&common, &blizzard, &read_arg(args, "path", "archive")?, seconds)?;
     let query = args.get("query").and_then(Json::as_str).map(str::to_lowercase);
     let wanted = |n: &str| query.as_ref().is_none_or(|q| n.to_lowercase().contains(q));
     let (offset, limit) = page(args, 50);
@@ -1080,10 +1578,10 @@ fn state_tool(args: &Json) -> Result<Json, String> {
             "world": cut(here.world.iter().filter(|c| wanted(c)).map(|c| json!(c)).collect()),
             "globals": cut(here.globals.iter().filter(|(n, _)| wanted(n)).map(|(n, v)| json!([n, v])).collect()),
             "problems": here.problems,
-            "waiting": here.waiting,
+            "pending": here.pending,
         }));
     }
-    let there = state(&common, &blizzard, &read_arg(args, "with", "with_archive")?, waits)?;
+    let there = state(&common, &blizzard, &read_arg(args, "with", "with_archive")?, seconds)?;
     let only = |a: &State, b: &State| -> Vec<Json> { a.objects.keys().filter(|n| !b.objects.contains_key(*n) && wanted(n)).map(|n| json!(n)).collect() };
     let other: Vec<Json> = here
         .objects
@@ -1117,7 +1615,7 @@ fn state_tool(args: &Json) -> Result<Json, String> {
         "world": {"note": "a call on nothing: how many more times here than there", "total": world.len(), "items": world.into_iter().skip(offset).take(limit).collect::<Vec<_>>()},
         "globals": {"note": "[name, here, there]", "total": globals.len(), "items": globals.into_iter().skip(offset).take(limit).collect::<Vec<_>>()},
         "problems": {"here": here.problems, "there": there.problems},
-        "waiting": [here.waiting, there.waiting],
+        "pending": [here.pending, there.pending],
     }))
 }
 

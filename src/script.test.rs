@@ -142,7 +142,7 @@ endfunction
 
 #[test]
 fn a_scripts_virtual_map() {
-    let s = state(COMMON.as_bytes(), b"", script(&["    set udg_u[2] = CreateUnit(Player(0), 1, 1.0, 2.0, 0.0)", "    call SetUnitColor(udg_u[2], 3)", "    call SetCameraBounds(1.0)"]).as_bytes(), 0).unwrap();
+    let s = state(COMMON.as_bytes(), b"", script(&["    set udg_u[2] = CreateUnit(Player(0), 1, 1.0, 2.0, 0.0)", "    call SetUnitColor(udg_u[2], 3)", "    call SetCameraBounds(1.0)"]).as_bytes(), 0.0).unwrap();
     assert!(s.problems.is_empty(), "{:?}", s.problems);
     // Named by the global holding it.
     assert_eq!(s.objects["udg_u[2]"], ["SetUnitColor(udg_u[2], 3)"]);
@@ -159,7 +159,7 @@ fn a_scripts_virtual_map() {
 fn order_doesnt_change_the_state_but_a_value_does() {
     let a = ["    call SetCameraBounds(1.0)", "    set udg_u[0] = CreateUnit(Player(0), 1, 1.0, 2.0, 0.0)", "    set udg_u[1] = CreateUnit(Player(1), 1, 1.0, 2.0, 0.0)"];
     let b = [a[2], a[0], a[1]];
-    let run = |l: &[&str]| state(COMMON.as_bytes(), b"", script(l).as_bytes(), 0).unwrap();
+    let run = |l: &[&str]| state(COMMON.as_bytes(), b"", script(l).as_bytes(), 0.0).unwrap();
     let (x, y) = (run(&a), run(&b));
     assert_eq!(x.objects, y.objects);
     assert_eq!(x.globals, y.globals);
@@ -206,7 +206,7 @@ function main takes nothing returns nothing
         call GroupRemoveUnit(g, u)
     endloop
 endfunction
-", 0).unwrap();
+", 0.0).unwrap();
     assert!(s.problems.is_empty(), "{:?}", s.problems);
     assert_eq!(s.globals["udg_n"], "2");
     assert!(s.objects["CreateUnit(Player(0), 2, 0.0, 0.0, 0.0)"].contains(&"KillUnit(CreateUnit(Player(0), 2, 0.0, 0.0, 0.0))".to_string()));
@@ -220,7 +220,177 @@ function main takes nothing returns nothing
     call {}
     call {}
 endfunction
-", order[0], order[1]).as_bytes(), 0).unwrap();
+", order[0], order[1]).as_bytes(), 0.0).unwrap();
     let (a, b) = ("KillUnit(CreateUnit(Player(0), 1, 0.0, 0.0, 0.0))", "GroupAddUnit(CreateGroup(), CreateUnit(Player(0), 1, 0.0, 0.0, 0.0))");
     assert_eq!(run([a, b]).objects, run([b, a]).objects);
+}
+
+const WORLD: &str = "
+type agent extends handle
+type player extends agent
+type widget extends agent
+type unit extends widget
+type destructable extends widget
+type group extends agent
+type rect extends agent
+type boolexpr extends agent
+type conditionfunc extends boolexpr
+type filterfunc extends boolexpr
+type timer extends agent
+type trigger extends agent
+type triggeraction extends handle
+type event extends agent
+native Player takes integer number returns player
+native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit
+native KillUnit takes unit u returns nothing
+native SetUnitX takes unit u, real x returns nothing
+native GetUnitTypeId takes unit u returns integer
+native CreateGroup takes nothing returns group
+native ForGroup takes group g, code c returns nothing
+native GetEnumUnit takes nothing returns unit
+native GetFilterUnit takes nothing returns unit
+native Filter takes code func returns filterfunc
+native Condition takes code func returns conditionfunc
+native Rect takes real minx, real miny, real maxx, real maxy returns rect
+native GroupEnumUnitsOfPlayer takes group whichGroup, player whichPlayer, boolexpr filter returns nothing
+native GroupEnumUnitsInRect takes group whichGroup, rect r, boolexpr filter returns nothing
+native GroupEnumUnitsInRange takes group whichGroup, real x, real y, real radius, boolexpr filter returns nothing
+native CreateDestructable takes integer objectid, real x, real y, real face, real scale, integer variation returns destructable
+native EnumDestructablesInRect takes rect r, boolexpr filter, code actionFunc returns nothing
+native GetEnumDestructable takes nothing returns destructable
+native KillDestructable takes destructable d returns nothing
+native CreateTimer takes nothing returns timer
+native TimerStart takes timer whichTimer, real timeout, boolean periodic, code handlerFunc returns nothing
+native PauseTimer takes timer whichTimer returns nothing
+native GetExpiredTimer takes nothing returns timer
+native TimerGetRemaining takes timer whichTimer returns real
+native CreateTrigger takes nothing returns trigger
+native TriggerAddAction takes trigger whichTrigger, code actionFunc returns triggeraction
+native TriggerAddCondition takes trigger whichTrigger, boolexpr condition returns nothing
+native TriggerRegisterTimerEvent takes trigger whichTrigger, real timeout, boolean periodic returns event
+native TriggerRegisterTimerExpireEvent takes trigger t, timer t returns event
+native DisableTrigger takes trigger whichTrigger returns nothing
+native TriggerSleepAction takes real timeout returns nothing
+";
+
+fn world(main: &str, seconds: f64) -> State {
+    let src = format!(
+        "globals
+    integer udg_n = 0
+    integer udg_ids = 0
+    real udg_r = 0.0
+    timer udg_t = null
+    trigger udg_trg = null
+endglobals
+function Count takes nothing returns nothing
+    set udg_n = udg_n + 1
+    set udg_ids = udg_ids * 10 + GetUnitTypeId(GetEnumUnit())
+endfunction
+function Footmen takes nothing returns boolean
+    return GetUnitTypeId(GetFilterUnit()) != 9
+endfunction
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+{main}
+endfunction
+"
+    );
+    let s = state(WORLD.as_bytes(), b"", src.as_bytes(), seconds).unwrap();
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    s
+}
+
+const UNITS: [&str; 4] = [
+    "    call CreateUnit(Player(0), 1, 100.0, 0.0, 0.0)",
+    "    call CreateUnit(Player(0), 2, 300.0, 0.0, 0.0)",
+    "    call CreateUnit(Player(1), 3, 200.0, 0.0, 0.0)",
+    "    call CreateUnit(Player(0), 9, 50.0, 0.0, 0.0)",
+];
+
+#[test]
+fn enumerations_find_units_by_owner_place_and_filter_in_the_places_order() {
+    let enumerate = |how: &str| {
+        let mut main = UNITS.join("\n");
+        main += &format!("\n    local group g = CreateGroup()\n    call {how}\n    call ForGroup(g, function Count)");
+        // `local` first: moved to the top.
+        let (locals, rest): (Vec<&str>, Vec<&str>) = main.lines().partition(|l| l.trim_start().starts_with("local"));
+        world(&(locals.join("\n") + "\n" + &rest.join("\n")), 0.0).globals["udg_ids"].clone()
+    };
+    // By x: 50 (9), 100 (1), 300 (2); player 1's not.
+    assert_eq!(enumerate("GroupEnumUnitsOfPlayer(g, Player(0), null)"), "912");
+    assert_eq!(enumerate("GroupEnumUnitsOfPlayer(g, Player(0), Filter(function Footmen))"), "12");
+    assert_eq!(enumerate("GroupEnumUnitsInRect(g, Rect(90.0, -1.0, 250.0, 1.0), null)"), "13");
+    // 190 to 310: x 200 (3), 300 (2).
+    assert_eq!(enumerate("GroupEnumUnitsInRange(g, 250.0, 0.0, 60.0, null)"), "32");
+    // The order is the places', not the making's.
+    let mut backwards = UNITS.to_vec();
+    backwards.reverse();
+    let main = format!("    local group g = CreateGroup()\n{}\n    call GroupEnumUnitsOfPlayer(g, Player(0), null)\n    call ForGroup(g, function Count)", backwards.join("\n"));
+    assert_eq!(world(&main, 0.0).globals["udg_ids"], "912");
+}
+
+#[test]
+fn destructables_in_a_rect() {
+    let src = "function Kill takes nothing returns nothing
+    call KillDestructable(GetEnumDestructable())
+endfunction
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+    call CreateDestructable(1, 0.0, 0.0, 0.0, 1.0, 0)
+    call CreateDestructable(2, 500.0, 0.0, 0.0, 1.0, 0)
+    call EnumDestructablesInRect(Rect(-10.0, -10.0, 10.0, 10.0), null, function Kill)
+endfunction
+";
+    let s = state(WORLD.as_bytes(), b"", src.as_bytes(), 0.0).unwrap();
+    assert_eq!(s.objects["CreateDestructable(1, 0.0, 0.0, 0.0, 1.0, 0)"], ["KillDestructable(CreateDestructable(1, 0.0, 0.0, 0.0, 1.0, 0))"]);
+    assert!(s.objects["CreateDestructable(2, 500.0, 0.0, 0.0, 1.0, 0)"].is_empty());
+}
+
+#[test]
+fn timers_and_timer_events_run_in_the_games_time() {
+    let src = "globals
+    integer udg_n = 0
+    integer udg_e = 0
+    real udg_r = 0.0
+    timer udg_t = null
+endglobals
+function Tick takes nothing returns nothing
+    set udg_n = udg_n + 1
+    if udg_n == 3 then
+        call PauseTimer(GetExpiredTimer())
+    endif
+endfunction
+function Every takes nothing returns nothing
+    set udg_e = udg_e + 1
+endfunction
+function Later takes nothing returns nothing
+    call TriggerSleepAction(2.0)
+    set udg_r = TimerGetRemaining(udg_t)
+endfunction
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    local trigger w = CreateTrigger()
+    set udg_t = CreateTimer()
+    call TimerStart(udg_t, 0.5, true, function Tick)
+    call TriggerRegisterTimerEvent(t, 1.0, true)
+    call TriggerAddAction(t, function Every)
+    call TriggerRegisterTimerEvent(w, 0.0, false)
+    call TriggerAddAction(w, function Later)
+endfunction
+";
+    let run = |s: f64| state(WORLD.as_bytes(), b"", src.as_bytes(), s).unwrap();
+    let s = run(0.0);
+    assert_eq!((s.globals["udg_n"].as_str(), s.globals["udg_e"].as_str()), ("0", "0"));
+    let s = run(4.25);
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    // Paused after its third expiry; the periodic event at 1, 2, 3, 4.
+    assert_eq!(s.globals["udg_n"], "3");
+    assert_eq!(s.globals["udg_e"], "4");
+    // Paused at 1.5 in its function, already started again: a whole
+    // period left.
+    assert_eq!(s.globals["udg_r"], "0.5");
 }
