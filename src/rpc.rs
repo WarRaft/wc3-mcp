@@ -101,7 +101,7 @@ fn initialize(params: &Value) -> Value {
             listed first). Object collections (.w3o): w3o_info, w3o_split into each kind's file, w3o_join. \
             Projects and maps: project_new (a wc3.bni saying what each section is for; empty, or of a map), map_new (a new map's files of a tileset), \
             map_info (the HM3W header the lobby shows; named and nameless files), map_names (a protected map's names found again, its listfile written), \
-            map_to_folder (a map's files into a folder, the project's root). \
+            map_to_folder (a map's files into a folder, the project's root), map_check_we (our tools against the original World Editor's save of a map). \
             Pictures: mdx_frames (a model's animation recorded as an animated WebP with transparency, drawn by the WC3 extension's viewer in VS Code), image_edit (crop, trim, square, rotate, flip, resize, powers of two; written as BLP, PNG, TGA or JPEG), \
             image_rmbg removes a background with a network on this machine (rmbg_models lists them, rmbg_download gets one and ONNX Runtime), \
             a sticker's outline too; icon_sets and icon_preview for a project's icons (a picture in its icons folder and a .bni beside it make BTN, DISBTN ...). \

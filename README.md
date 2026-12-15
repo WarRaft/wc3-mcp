@@ -34,7 +34,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `blp.rs`, `image.rs` | `blp_image` `blp_write`; `image_edit` `image_grid_cut` `image_rmbg` `rmbg_models` `rmbg_download` `icon_sets` `icon_preview` `mdx_frames` |
   | `fdf.rs`, `txt2.rs` | `fdf_frames`; `txt2_syntax` `txt2_check` `txt2_outline` `txt2_get` `txt2_html` |
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
-  | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` |
+  | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` |
   | `warraft.rs` | `warraft_upload` |
@@ -427,6 +427,7 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 |-----------------|------|
 | `project_info`  | the settings of the project a file or folder is in: game folders and roots (each a folder, a map or missing), sources, exclusions, builds, dialect, lint, the settings' problems, the text; and where the editor's files (`UI\TriggerData.txt` ...) and their patches come from |
 | `project_write` | writes a `wc3.bni` (made if missing) after reading it as the editor does: errors with their lines and nothing written, warnings with what was written |
+| `map_check_we` | our tools checked by a map: the original World Editor (wc3-we) saves it, then each file of it read and written again, `war3map.wpm` and `war3map.mmp` made anew and the built `war3map.j` are compared with its own; what differs, by file and function |
 | `project_build` | builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
 | `ui_start` | Edit UI: Test Map with wc3-run's layers view and the WC3 extension's tab of the game's frames in VS Code, through its bridge (`ui.start`); only when the user asks; waits for the game's frames |
