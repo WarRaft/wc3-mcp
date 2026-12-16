@@ -127,11 +127,6 @@ const IGNORED: [&str; 3] = [".DS_Store", "build/", ".wc3/"];
 /// A map this big stays out of version control (GitHub refuses over 100 MB).
 const BIG: u64 = 90 << 20;
 
-/// A game's folder: a Warcraft III install (its archives) or a Reforged one (CASC storage).
-pub fn is_game(dir: &Path) -> bool {
-    std::fs::read_dir(dir).is_ok_and(|d| d.flatten().any(|e| ["war3.mpq", "war3x.mpq", "war3patch.mpq", ".build.info"].contains(&e.file_name().to_string_lossy().to_lowercase().as_str())))
-}
-
 /// `.gitignore` made, or the lines it lacks added (its own kept).
 fn ignore(project: &Path, lines: &[String]) -> std::io::Result<()> {
     let file = project.join(".gitignore");
@@ -152,8 +147,8 @@ fn project_new(args: &Value) -> Result<Value, String> {
         return Err(format!("{} is a project already", folder.display()));
     }
     let game = args.get("game").and_then(Value::as_str);
-    if let Some(g) = game.filter(|g| !is_game(Path::new(g))) {
-        return Err(format!("{g} isn't a game's folder: no War3.mpq, War3x.mpq, War3Patch.mpq (Warcraft III) nor .build.info (Reforged) in it"));
+    if let Some(g) = game.map(Path::new).filter(|g| !wc3_server::game_folder::is_game(g)) {
+        return Err(wc3_server::game_folder::not_a_game(g));
     }
     let io = |e: std::io::Error| e.to_string();
     let mut ignored: Vec<String> = IGNORED.iter().map(|s| s.to_string()).collect();

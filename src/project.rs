@@ -118,6 +118,8 @@ fn info(args: &Value) -> Result<Value, String> {
     Ok(json!({
         "manifest": manifest,
         "root": project.root,
+        // Each game folder: which game, its version, whether Test Map runs it.
+        "games": project.game.iter().map(|g| wc3_server::game_folder::check(g)).collect::<Vec<_>>(),
         "game": project.game.iter().map(|p| place(p)).collect::<Vec<_>>(),
         "hd": project.hd,
         "de": project.de,
