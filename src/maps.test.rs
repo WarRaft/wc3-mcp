@@ -25,7 +25,7 @@ fn an_empty_project_its_map_made() {
     assert_eq!(r["made"], json!(["wc3.bni", "root/"]));
     let text = std::fs::read_to_string(p.join("wc3.bni")).unwrap();
     assert!(text.contains(&format!("game=\"{}\"", game.display())) && text.contains("[map]\nroot=root\n") && text.contains("// The map: its roots"), "{text}");
-    assert_eq!(std::fs::read_to_string(p.join(".gitignore")).unwrap(), "notes.txt\nbuild/\n.DS_Store\n.wc3/\n");
+    assert_eq!(std::fs::read_to_string(p.join(".gitignore")).unwrap(), "notes.txt\nbuild/\n.DS_Store\n.wc3/\nwc3.local.bni\n");
     assert!(run("project_new", json!({"folder": p})).unwrap_err().contains("a project already"));
     // No game there: World Editor's first map, Lordaeron's grass.
     let r = run("map_new", json!({"project": p, "width": 96, "height": 32})).unwrap();
@@ -55,7 +55,7 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     assert_eq!(r["made"], json!(["wc3.bni", "map.w3x", kept, "root/"]));
     assert!(!map.exists() && d.join(&kept).exists());
     assert!(std::fs::read_to_string(d.join("wc3.bni")).unwrap().contains("[map]\nroot=map.w3x\nroot=root\n"));
-    assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), ".DS_Store\nbuild/\n.wc3/\n.backup/\n");
+    assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), ".DS_Store\nbuild/\n.wc3/\nwc3.local.bni\n.backup/\n");
     assert!(run("project_new", json!({"folder": d.join(".backup"), "map": d.join(&kept)})).unwrap_err().contains("backup"));
     let map = d.join("map.w3x");
     let info = run("map_info", json!({"map": map})).unwrap();

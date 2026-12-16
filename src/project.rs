@@ -10,14 +10,14 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 
 use crate::source::arg_str;
-use wc3_server::project::{LintSetting, MANIFEST};
+use wc3_server::project::{LOCAL, LintSetting, MANIFEST};
 
 /// Every tool, for `tools/list`.
 pub fn tools() -> Value {
     json!([
         {
             "name": "project_info",
-            "description": "A project's settings (wc3.bni, the nearest one in the folder of `path` or above): its game folders and map roots (each: does it exist, a folder or a map), code sources and exclusions, builds, the language sections ([jass] [vjass] [zinc] [cjass] [lua] [as]: which are on, strict JASS and its files, cJass's features, the dialect a .j file is read in), lint settings, the external tools, the problems of the settings, the manifest's text; and the editor's files the layers give (UI\\TriggerData.txt ...: from where, and the patches beside them, X.patch.txt changing X by meaning). Change the settings with project_write.",
+            "description": "A project's settings (wc3.bni, the nearest one in the folder of `path` or above): its game folders and map roots (each: does it exist, a folder or a map), code sources and exclusions, builds, the language sections ([jass] [vjass] [zinc] [cjass] [lua] [as]: which are on, strict JASS and its files, cJass's features, the dialect a .j file is read in), lint settings, the external tools, the problems of the settings, the manifest's text, that of wc3.local.bni beside it when there's one (one person's own settings, out of the repository: a section it has replaces the manifest's whole); and the editor's files the layers give (UI\\TriggerData.txt ...: from where, and the patches beside them, X.patch.txt changing X by meaning). Change the settings with project_write.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "A project's wc3.bni, or any file or folder in it (a map, a trigger folder)"},
             }, "required": ["path"]},
@@ -26,7 +26,7 @@ pub fn tools() -> Value {
             "name": "project_write",
             "description": "Writes a project's wc3.bni from its whole text (made if missing), after reading it as the editor does: every error, with its line, and nothing written; warnings come back with what was written. Sections: [project] game= (game folders, lowest first), [map] root= (folders or maps whose top is the map's, lowest first; patches to the editor's files go in a folder root: UI\\TriggerData.patch.txt), [code] sources=, exclude= (masks), [build] name=, the language sections [jass] enable=, strict=, file= (the strict program's files, in order), vm= (1: the map's JASS run by wc3-run's VM, its war3map.jvm built), string_limit=, concat_limit=, [vjass] [zinc] [cjass] [lua] [as] enable= (1/0; vJASS and Zinc on by default, cJass off; cJass's features by name: [cjass] macros=0 ...; a file's header sets the same keys: // @vjass.enable=0), [lint] <rule>=off|warning|error, [external] NAME=\"program\",\"arg\" (the tools JassHelper's //! external NAME runs on the map built: \"wine\",\"tools/ObjectMerger.exe\" for a Windows one). Paths are against the project's folder.",
             "inputSchema": {"type": "object", "properties": {
-                "path": {"type": "string", "description": "The wc3.bni, or the project's folder"},
+                "path": {"type": "string", "description": "The wc3.bni, or the project's folder; or its wc3.local.bni (one person's own settings, out of the repository, such as [project] game=: each section in it replaces wc3.bni's whole)"},
                 "text": {"type": "string", "description": "The whole text"},
             }, "required": ["path", "text"]},
         },
@@ -64,7 +64,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
 }
 
 fn issues(issues: &[wc3_server::project::Issue]) -> Value {
-    issues.iter().map(|i| json!({"line": i.line, "level": i.level.as_str(), "message": i.message})).collect()
+    issues.iter().map(|i| json!({"file": if i.local { LOCAL } else { MANIFEST }, "line": i.line, "level": i.level.as_str(), "message": i.message})).collect()
 }
 
 fn info(args: &Value) -> Result<Value, String> {
@@ -135,6 +135,8 @@ fn info(args: &Value) -> Result<Value, String> {
         "layers_not_opened": open_errors,
         "editor_files": editor,
         "text": text,
+        // Its sections replace the manifest's whole.
+        "local_text": Some(wc3_server::project::local_text(&project.root)).filter(|t| !t.is_empty()),
     }))
 }
 
@@ -143,14 +145,24 @@ fn write(args: &Value) -> Result<Value, String> {
     let text = arg_str(args, "text")?;
     let manifest = if path.is_dir() { path.join(MANIFEST) } else { path };
     if !wc3_server::project::is_manifest(&manifest) {
-        return Err(format!("{}: a project's settings are its {MANIFEST}", manifest.display()));
+        return Err(format!("{}: a project's settings are its {MANIFEST} (and {LOCAL} beside it)", manifest.display()));
     }
     let root = manifest.parent().ok_or(format!("{}: no folder", manifest.display()))?;
     if !root.is_dir() {
         return Err(format!("{}: no such folder", root.display()));
     }
     let doc = bni_rs::parse_text(text);
-    let (_, problems) = wc3_server::project::load(root, text);
+    // Each of the two files read with the other as it is, its own problems.
+    let local = wc3_server::project::is_local(&manifest);
+    let problems: Vec<_> = if local {
+        let main = std::fs::read_to_string(root.join(MANIFEST)).map_err(|e| format!("{}: {e}: {LOCAL} is beside a project's {MANIFEST}", root.join(MANIFEST).display()))?;
+        wc3_server::project::load_with(root, &main, text).1
+    } else {
+        wc3_server::project::load(root, text).1
+    }
+    .into_iter()
+    .filter(|i| i.local == local)
+    .collect();
     let mut errors: Vec<(usize, String)> = doc.errors.iter().map(|e| (e.line, e.message.clone())).collect();
     errors.extend(problems.iter().filter(|i| i.level == parser_rs::Level::Error).map(|i| (i.line, i.message.clone())));
     if !errors.is_empty() {

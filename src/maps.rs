@@ -23,7 +23,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "project_new",
-            "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]) and root/, its root (map_new makes a map's files there). With `map` (a .w3x/.w3m in the folder): the map as it was kept in .backup/, the project's own copy map.w3x (map.w3m) the lowest root, root/ over it (map_to_folder takes its files out into root/). .gitignore made or the lines it lacks added: .DS_Store, build/, .wc3/; with a map .backup/, and map.w3x itself over 90 MB. A folder that's a project already, a map in .backup/, a game folder that isn't one: errors.",
+            "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]) and root/, its root (map_new makes a map's files there). With `map` (a .w3x/.w3m in the folder): the map as it was kept in .backup/, the project's own copy map.w3x (map.w3m) the lowest root, root/ over it (map_to_folder takes its files out into root/). .gitignore made or the lines it lacks added: .DS_Store, build/, .wc3/, wc3.local.bni; with a map .backup/, and map.w3x itself over 90 MB. A folder that's a project already, a map in .backup/, a game folder that isn't one: errors.",
             "inputSchema": {"type": "object", "properties": {
                 "folder": {"type": "string", "description": "The project's folder (made when missing)"},
                 "game": {"type": "string", "description": "The game's folder (Warcraft III 1.26, a Reforged install, UjAPI: War3.mpq, War3x.mpq, War3Patch.mpq or .build.info in it); left out, a comment says where it goes"},
@@ -123,7 +123,7 @@ const ROOT: &str = "root";
 /// Where a map a project was made of is kept as it was.
 const BACKUP: &str = ".backup";
 /// Ours, out of version control.
-const IGNORED: [&str; 3] = [".DS_Store", "build/", ".wc3/"];
+const IGNORED: [&str; 4] = [".DS_Store", "build/", ".wc3/", wc3_server::project::LOCAL];
 /// A map this big stays out of version control (GitHub refuses over 100 MB).
 const BIG: u64 = 90 << 20;
 

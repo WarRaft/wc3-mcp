@@ -111,7 +111,7 @@ pub fn project(args: &serde_json::Value) -> Option<(wc3_server::project::Project
 /// settings. `None` with no `wc3.bni` there or above, or one that can't
 /// be read.
 pub fn load_project(at: &Path) -> Option<(wc3_server::project::Project, PathBuf, Vec<wc3_server::project::Issue>)> {
-    let manifest = if wc3_server::project::is_manifest(at) && at.is_file() {
+    let manifest = if wc3_server::project::is_manifest(at) && !wc3_server::project::is_local(at) && at.is_file() {
         at.to_path_buf()
     } else {
         // `at` may be a folder: from its own manifest up.
