@@ -1,8 +1,8 @@
 //! Publishing to WarRaft (warraft.org, website-rs): a model or a texture
 //! on disk uploaded to the site's asset store as the user, as the VS Code
 //! extension's "Publish asset" does (`wc3_server::asset_upload::plan`:
-//! the file and the files of its own a model names, what's named first;
-//! the game's left as written). The post is made after by the site's
+//! the file and every file a model names, what's named first; the site
+//! says which are the game's and which it has already). The post is made after by the site's
 //! own MCP (`create_post`, its `<files>` these ids): this one only reads
 //! the disk, which the site's can't.
 //!
@@ -30,9 +30,10 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "warraft_upload",
-            "description": "Uploads a model or a texture on disk to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with the files of its own it names (found through its project's layers, else beside it; the game's left as written). Gives the files' ids: the post is then made with the site's own MCP (warraft-me create_post: <title>, <model></model> or <texture></texture>, <files>ids</files> the main file first, <author>, a retexture's <replaces>post</replaces>). The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
+            "description": "Uploads a model or a texture on disk to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with every file it names (found through its project's layers, in no project `game`'s, else beside it); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). Gives the files' ids: the post is then made with the site's own MCP (warraft-me create_post: <title>, <model></model> or <texture></texture>, <files>ids</files> the main file first, <author>, a retexture's <replaces>post</replaces>). The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The model (.mdx .mdl) or texture (.blp .tga .dds) on disk"},
+                "game": {"type": "string", "description": "The game's folder, for a model in no project (no wc3.bni above it)"},
                 "site": {"type": "string", "description": "The site (default https://warraft.org; another for trying one locally)"},
             }, "required": ["path"]},
         },
@@ -54,10 +55,14 @@ fn upload(args: &Value) -> Result<Value, String> {
     if !file.is_file() {
         return Err(format!("{path}: no such file"));
     }
+    let game = args.get("game").and_then(Value::as_str).map(PathBuf::from);
+    if let Some(g) = game.as_deref().filter(|g| !wc3_server::game_folder::is_game(g)) {
+        return Err(wc3_server::game_folder::not_a_game(g));
+    }
     let tmp = std::env::temp_dir().join(format!("wc3-warraft-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
     let out = (|| {
-        let plan = wc3_server::asset_upload::plan(&file, &tmp)?;
+        let plan = wc3_server::asset_upload::plan(&file, &tmp, game.as_deref())?;
         let items = plan["items"].as_array().cloned().unwrap_or_default();
         if items.is_empty() {
             return Err("nothing to upload".to_string());
@@ -81,8 +86,9 @@ fn upload(args: &Value) -> Result<Value, String> {
         done.reverse();
         Ok(json!({
             "files": done,
-            "files_element": format!("<files>{}</files>", done.iter().filter_map(|f| f["id"].as_str()).collect::<Vec<_>>().join(" ")),
-            "game": plan["game"],
+            // The site's limit is 10; a model's others are known by the model.
+            "files_element": format!("<files>{}</files>", done.iter().filter(|f| f["game"] != true).take(10).filter_map(|f| f["id"].as_str()).collect::<Vec<_>>().join(" ")),
+            "left": plan["left"],
             "missing": plan["missing"],
             "next": "warraft-me create_post with this <files> (and <model></model> or <texture></texture>, <title>, <author>; a retexture: <replaces>the texture's post</replaces>)",
         }))
@@ -110,7 +116,7 @@ fn send(site: &str, token: &str, item: &Value, named: &serde_json::Map<String, V
     match r.send_bytes(&bytes) {
         Ok(resp) => Ok(resp
             .into_json::<Value>()
-            .map(|v| json!({ "name": name, "id": v["id"], "asset": v["asset"], "size": v["size"], "url": format!("{site}{}", v["url"].as_str().unwrap_or_default()) }))
+            .map(|v| json!({ "name": name, "id": v["id"], "game": v["game"], "asset": v["asset"], "size": v["size"], "url": format!("{site}{}", v["url"].as_str().unwrap_or_default()) }))
             .map_err(|e| format!("{name}: the site's answer: {e}"))),
         Err(ureq::Error::Status(401, _)) => Err(Refused),
         Err(ureq::Error::Status(code, resp)) => {
