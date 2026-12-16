@@ -87,7 +87,7 @@ fn upload(args: &Value) -> Result<Value, String> {
         Ok(json!({
             "files": done,
             // The site's limit is 10; a model's others are known by the model.
-            "files_element": format!("<files>{}</files>", done.iter().filter(|f| f["game"] != true).take(10).filter_map(|f| f["id"].as_str()).collect::<Vec<_>>().join(" ")),
+            "files_element": format!("<files>{}</files>", done.iter().filter(|f| f["mine"] != false).take(10).filter_map(|f| f["id"].as_str()).collect::<Vec<_>>().join(" ")),
             "left": plan["left"],
             "missing": plan["missing"],
             "next": "warraft-me create_post with this <files> (and <model></model> or <texture></texture>, <title>, <author>; a retexture: <replaces>the texture's post</replaces>)",
@@ -116,7 +116,7 @@ fn send(site: &str, token: &str, item: &Value, named: &serde_json::Map<String, V
     match r.send_bytes(&bytes) {
         Ok(resp) => Ok(resp
             .into_json::<Value>()
-            .map(|v| json!({ "name": name, "id": v["id"], "game": v["game"], "asset": v["asset"], "size": v["size"], "url": format!("{site}{}", v["url"].as_str().unwrap_or_default()) }))
+            .map(|v| json!({ "name": name, "id": v["id"], "game": v["game"], "mine": v["mine"], "bundle": v["bundle"], "asset": v["asset"], "size": v["size"], "url": format!("{site}{}", v["url"].as_str().unwrap_or_default()) }))
             .map_err(|e| format!("{name}: the site's answer: {e}"))),
         Err(ureq::Error::Status(401, _)) => Err(Refused),
         Err(ureq::Error::Status(code, resp)) => {
