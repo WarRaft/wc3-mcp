@@ -1,8 +1,10 @@
-//! Publishing to WarRaft (warraft.org, website-rs): a model or a texture
+//! Publishing to WarRaft (warraft.org, website-rs): models and textures
 //! on disk uploaded to the site's asset store as the user, as the VS Code
 //! extension's "Publish asset" does (`wc3_server::asset_upload::plan`:
-//! the file and every file a model names, what's named first; the site
-//! says which are the game's and which it has already). The post is made after by the site's
+//! the files, models' portraits and every file a model names, what's
+//! named first; the site says which are the game's and which it has
+//! already), then taken apart by the site (`POST /api/bundles/pack`: a
+//! `<bundle>` a model). The post is made after by the site's
 //! own MCP (`create_post`, its `<files>` these ids): this one only reads
 //! the disk, which the site's can't.
 //!
@@ -30,12 +32,14 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "warraft_upload",
-            "description": "Uploads a model or a texture on disk to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with every file it names (found through its project's layers, in no project `game`'s, else beside it); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). Gives the files' ids: the post is then made with the site's own MCP (warraft-me create_post: <title>, <model></model> or <texture></texture>, <files>ids</files> the main file first, <author>, a retexture's <replaces>post</replaces>). The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
+            "description": "Uploads models and textures on disk (or folders of them) to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with its portrait beside it (X_Portrait) and every file they name (found through their project's layers, in no project `game`'s, else beside them); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). The site then takes the models apart: `elements` (each model with its portrait, icon BTN…, textures), `missing` (textures found nowhere, `maybe` the user's own uploaded before under that name: ask the user, then call again with `fill`), `unused`. Nothing is posted: the post is then made with the site's own MCP (warraft-me create_post: title, and `post` as its text, with words about it after, <author>, a retexture's <replaces>post</replaces>). Several models in one post are variants of one thing: for models with nothing in common call this once a model and post each. The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
             "inputSchema": {"type": "object", "properties": {
-                "path": {"type": "string", "description": "The model (.mdx .mdl) or texture (.blp .tga .dds) on disk"},
-                "game": {"type": "string", "description": "The game's folder, for a model in no project (no wc3.bni above it)"},
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "Models (.mdx .mdl), textures (.blp .tga .dds) and folders of them on disk"},
+                "fill": {"type": "object", "additionalProperties": {"type": "string"}, "description": "What's missing chosen: a missing's name → a texture's key (its `maybe`)"},
+                "icons": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Icons chosen, when BTN… names don't say: an element's model key → an uploaded texture's `asset`"},
+                "game": {"type": "string", "description": "The game's folder, for models in no project (no wc3.bni above it)"},
                 "site": {"type": "string", "description": "The site (default https://warraft.org; another for trying one locally)"},
-            }, "required": ["path"]},
+            }, "required": ["paths"]},
         },
     ])
 }
@@ -49,12 +53,12 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
 }
 
 fn upload(args: &Value) -> Result<Value, String> {
-    let path = args.get("path").and_then(Value::as_str).ok_or("path: the model or texture")?;
-    let site = args.get("site").and_then(Value::as_str).unwrap_or(SITE).trim_end_matches('/').to_string();
-    let file = std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?;
-    if !file.is_file() {
-        return Err(format!("{path}: no such file"));
+    let paths: Vec<&str> = args.get("paths").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).collect();
+    if paths.is_empty() {
+        return Err("paths: the models and textures".into());
     }
+    let site = args.get("site").and_then(Value::as_str).unwrap_or(SITE).trim_end_matches('/').to_string();
+    let files = paths.iter().map(|p| std::path::absolute(p).map_err(|e| format!("{p}: {e}"))).collect::<Result<Vec<_>, _>>()?;
     let game = args.get("game").and_then(Value::as_str).map(PathBuf::from);
     if let Some(g) = game.as_deref().filter(|g| !wc3_server::game_folder::is_game(g)) {
         return Err(wc3_server::game_folder::not_a_game(g));
@@ -62,7 +66,7 @@ fn upload(args: &Value) -> Result<Value, String> {
     let tmp = std::env::temp_dir().join(format!("wc3-warraft-{}", std::process::id()));
     let _ = std::fs::create_dir_all(&tmp);
     let out = (|| {
-        let plan = wc3_server::asset_upload::plan(&file, &tmp, game.as_deref())?;
+        let plan = wc3_server::asset_upload::plan(&files, &tmp, game.as_deref())?;
         let items = plan["items"].as_array().cloned().unwrap_or_default();
         if items.is_empty() {
             return Err("nothing to upload".to_string());
@@ -82,19 +86,49 @@ fn upload(args: &Value) -> Result<Value, String> {
             };
             done.push(f);
         }
-        // What names the rest is uploaded last: the main file first in <files>.
-        done.reverse();
+        let pack = if items.iter().any(is_model) { apart(&site, &token, &done, args)? } else { json!({}) };
+        // The post's: what's asked for, models first, then what it needs.
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by_key(|n| (items[*n]["asked"] != true, !is_model(&items[*n])));
+        let mut ids: Vec<&str> = Vec::new();
+        for id in order.iter().map(|n| &done[*n]).filter(|f| f["mine"] != false).filter_map(|f| f["id"].as_str()) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        // The site's limit; a model's others are known by its bundle.
+        ids.truncate(10);
+        let bundles: Vec<&str> = pack["elements"].as_array().into_iter().flatten().filter_map(|e| e["text"].as_str()).collect();
+        let kind = if bundles.is_empty() { "texture" } else { "model" };
+        let post = [format!("<{kind}></{kind}>"), format!("<files>{}</files>", ids.join(" "))].into_iter().chain(bundles.iter().map(|b| b.to_string())).collect::<Vec<_>>().join("\n");
         Ok(json!({
             "files": done,
-            // The site's limit is 10; a model's others are known by the model.
-            "files_element": format!("<files>{}</files>", done.iter().filter(|f| f["mine"] != false).take(10).filter_map(|f| f["id"].as_str()).collect::<Vec<_>>().join(" ")),
+            "elements": pack["elements"].as_array().into_iter().flatten().map(|e| json!({ "name": e["name"], "model": e["model"], "portrait": e["portrait"], "icon": e["icon"], "textures": e["textures"].as_array().into_iter().flatten().map(|t| json!({ "name": t["name"], "key": t["key"], "game": t["game"] })).collect::<Vec<_>>() })).collect::<Vec<_>>(),
+            "missing": pack["missing"],
+            "unused": pack["unused"],
             "left": plan["left"],
-            "missing": plan["missing"],
-            "next": "warraft-me create_post with this <files> (and <model></model> or <texture></texture>, <title>, <author>; a retexture: <replaces>the texture's post</replaces>)",
+            "post": post,
         }))
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     out
+}
+
+fn is_model(item: &Value) -> bool {
+    item["name"].as_str().is_some_and(|n| [".mdx", ".mdl"].iter().any(|e| n.to_ascii_lowercase().ends_with(e)))
+}
+
+/// The files uploaded taken apart by the site (`POST /api/bundles/pack`).
+fn apart(site: &str, token: &str, files: &[Value], args: &Value) -> Result<Value, String> {
+    let mut ids: Vec<&str> = files.iter().filter_map(|f| f["id"].as_str()).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let said = |k: &str| args.get(k).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}));
+    match ureq::post(&format!("{site}/api/bundles/pack")).set("Authorization", &format!("Bearer {token}")).send_json(json!({ "files": ids, "fill": said("fill"), "icons": said("icons") })) {
+        Ok(r) => r.into_json().map_err(|e| format!("the site's answer: {e}")),
+        Err(ureq::Error::Status(code, r)) => Err(format!("taking the files apart: {code} {}", r.into_json::<Value>().unwrap_or_default()["error"].as_str().unwrap_or("refused"))),
+        Err(e) => Err(format!("taking the files apart: {e}")),
+    }
 }
 
 /// The site said 401: the token's no longer good.
@@ -116,7 +150,7 @@ fn send(site: &str, token: &str, item: &Value, named: &serde_json::Map<String, V
     match r.send_bytes(&bytes) {
         Ok(resp) => Ok(resp
             .into_json::<Value>()
-            .map(|v| json!({ "name": name, "id": v["id"], "game": v["game"], "mine": v["mine"], "bundle": v["bundle"], "asset": v["asset"], "size": v["size"], "url": format!("{site}{}", v["url"].as_str().unwrap_or_default()) }))
+            .map(|v| json!({ "name": name, "id": v["id"], "game": v["game"], "mine": v["mine"], "asset": v["asset"], "size": v["size"], "url": format!("{site}{}", v["url"].as_str().unwrap_or_default()) }))
             .map_err(|e| format!("{name}: the site's answer: {e}"))),
         Err(ureq::Error::Status(401, _)) => Err(Refused),
         Err(ureq::Error::Status(code, resp)) => {

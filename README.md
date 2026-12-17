@@ -519,12 +519,15 @@ declare-before-call:
 
 ## Reference: WarRaft
 
-`warraft_upload`: a model or a texture on disk uploaded to warraft.org's
-asset store as the user (`POST /api/files`, `X-As: asset`), as the VS
+`warraft_upload`: models and textures on disk (`paths`: files, folders)
+uploaded to warraft.org's asset store as the user (`POST /api/files`, `X-As: asset`), as the VS
 Code extension's "Publish asset": `wc3_server::asset_upload::plan` gives
-the file and the files of its own a model names (what's named uploaded
-first, `X-Asset-Files` naming them), the game's left as written. Gives
-the files' ids and the `<files>` element; the post is made by the
+the files, models' portraits beside them and every file they name (what's
+named uploaded first, `X-Asset-Files` naming them). The site takes them
+apart (`POST /api/bundles/pack`, website-rs README "Bundles"; `fill`,
+`icons`: the person's choices). Gives the files, the elements, what's
+missing and `post`, the post's text with its `<files>` and `<bundle>`s;
+the post is made by the
 site's own MCP (`create_post`: this one reads the disk, the site's
 can't). Signing in: the site's OAuth (website-rs README "Assistants"),
 a client registered with a loopback address, the browser opened at
