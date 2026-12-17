@@ -97,7 +97,7 @@ fn upload(args: &Value) -> Result<Value, String> {
             }
         }
         // The site's limit; a model's others are known by its bundle.
-        ids.truncate(10);
+        ids.truncate(300);
         let bundles: Vec<&str> = pack["elements"].as_array().into_iter().flatten().filter_map(|e| e["text"].as_str()).collect();
         let kind = if bundles.is_empty() { "texture" } else { "model" };
         let post = [format!("<{kind}></{kind}>"), format!("<files>{}</files>", ids.join(" "))].into_iter().chain(bundles.iter().map(|b| b.to_string())).collect::<Vec<_>>().join("\n");
