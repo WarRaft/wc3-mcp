@@ -57,6 +57,9 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "project_build" => build(args),
         "test_map" => {
             let path = std::path::PathBuf::from(crate::source::arg_str(args, "path").unwrap_or_default());
+            if let Err(e) = crate::warraft::fetch(&path) {
+                return Some(Err(format!("the map's assets: {e}")));
+            }
             wc3_server::test_map::run(&path, args.get("name").and_then(Value::as_str)).map(|done| json!({"done": done})).map_err(|e| e.join("\n"))
         }
         _ => return None,
@@ -179,6 +182,7 @@ mod tests;
 
 fn build(args: &Value) -> Result<Value, String> {
     let at = PathBuf::from(arg_str(args, "path")?);
+    crate::warraft::fetch(&at).map_err(|e| format!("the map's assets: {e}"))?;
     match wc3_server::build::build_at(&at, args.get("name").and_then(Value::as_str)) {
         Ok(b) => Ok(json!({"build": b.name, "out": b.out, "base": b.base, "files": b.files, "triggers": b.triggers, "script": b.script, "script_lines": b.script_lines, "notes": b.notes, "errors": b.errors})),
         Err(errors) => Ok(json!({"errors": errors})),

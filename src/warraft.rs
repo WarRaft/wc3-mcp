@@ -8,6 +8,14 @@
 //! own MCP (`create_post`, its `<files>` these ids): this one only reads
 //! the disk, which the site's can't.
 //!
+//! The other way, with no signing in: an element of the store put in a
+//! project's map ([`add`]: the post's look as sections of `assets.bni`,
+//! `GET /api/posts/<id>/assets`), and the store's files its
+//! `assets.bni` names downloaded ([`fetch`]: `GET
+//! /api/assets/<key>.<ext>`, each checked against its key, kept once for
+//! every project). `wc3 asset-add`, `wc3 assets` and what builds a map
+//! (`wc3 build`, `wc3 test`, `project_build`, `test_map`) come here too.
+//!
 //! Signing in is the site's OAuth, the MCP spec's way (website-rs
 //! README "Assistants (OAuth)"): registered once as a client with a
 //! loopback address, the user's browser sent to `/oauth/authorize`, the
@@ -41,6 +49,15 @@ pub fn tools() -> Value {
                 "site": {"type": "string", "description": "The site (default https://warraft.org; another for trying one locally)"},
             }, "required": ["paths"]},
         },
+        {
+            "name": "asset_add",
+            "description": "Puts a model or a texture of WarRaft's asset store (warraft.org) in a project's map: the post's address as its page has it (`?look=`, `?skin=`: the look picked there) written as sections of the map's assets.bni (a folder root's), with its portrait and its icon (BTN…), and its files downloaded, checked, kept once for every project. Every file is known by its key, so editing the post later changes nothing in the map; the game's own files stay the player's. From then on the model is at `at` for every tool and view, and a build puts it in the map. The same model may be added at several paths in different looks. A section already at a path is replaced. Gives the paths: then name them in the object data (obj_set) or the code.",
+            "inputSchema": {"type": "object", "properties": {
+                "project": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
+                "post": {"type": "string", "description": "The post's address (https://warraft.org/post/<id>?look=…&skin=…) or its id (search_posts of the warraft MCP finds them)"},
+                "at": {"type": "string", "description": "Its path in the map (war3mapImported\\Blademaster.mdx; a texture's: .blp .tga); by its name when left out"},
+            }, "required": ["project", "post"]},
+        },
     ])
 }
 
@@ -48,8 +65,89 @@ pub fn tools() -> Value {
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "warraft_upload" => upload(args),
+        "asset_add" => {
+            let said = |k: &str| args.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty());
+            match (said("project"), said("post")) {
+                (Some(project), Some(post)) => add(Path::new(project), post, said("at")),
+                _ => Err("project, post: where, and what".into()),
+            }
+        }
         _ => return None,
     })
+}
+
+/// The site when an address doesn't say it: `WARRAFT_URL` (as the
+/// launcher's), else [`SITE`].
+fn site() -> String {
+    std::env::var("WARRAFT_URL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| SITE.into()).trim_end_matches('/').to_string()
+}
+
+/// What an answer refused says.
+fn refused(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, r) => format!("{code} {}", r.into_json::<Value>().unwrap_or_default()["error"].as_str().unwrap_or("refused")),
+        e => e.to_string(),
+    }
+}
+
+/// The element of the post `post` (its address with the look picked, or
+/// its id) in the map of the project at `at`: downloaded, then written in
+/// its `assets.bni`, so what reads it has its files.
+pub fn add(at: &Path, post: &str, path: Option<&str>) -> Result<Value, String> {
+    let project = project(at)?;
+    // Where it will be written: known before anything is downloaded.
+    wc3_server::assets::file(&project)?;
+    let (site, rest) = match post.split_once("/post/") {
+        Some((s, rest)) if s.starts_with("https://") || s.starts_with("http://") => (s.to_string(), rest),
+        Some(_) => return Err(format!("{post}: not a post's address")),
+        None => (site(), post),
+    };
+    let rest = rest.split('#').next().unwrap_or("");
+    let (id, query) = rest.split_once('?').unwrap_or((rest, ""));
+    if id.len() != 24 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("{post}: not a post's address or id"));
+    }
+    let mut asked: Vec<String> = query.split('&').filter(|p| p.starts_with("look=") || p.starts_with("skin=")).map(String::from).collect();
+    if let Some(p) = path {
+        asked.push(format!("path={}", percent(p)));
+    }
+    let got: Value = ureq::get(&format!("{site}/api/posts/{id}/assets?{}", asked.join("&"))).call().map_err(|e| format!("{site}: {}", refused(e)))?.into_json().map_err(|e| format!("{site}: {e}"))?;
+    let text = got["text"].as_str().ok_or_else(|| format!("{site}: no assets in its answer"))?;
+    let (list, _) = wc3_build::assets::parse(text);
+    let downloaded = download(&site, &wc3_server::assets::lacks(&list))?;
+    let (file, paths) = wc3_server::assets::add(&project, text)?;
+    Ok(json!({ "written": file, "path": got["path"], "paths": paths, "downloaded": downloaded }))
+}
+
+/// The store's files the project's `assets.bni` names that aren't on this
+/// computer, downloaded: how many. No project, no such file, nothing
+/// lacking: the network isn't asked.
+pub fn fetch(at: &Path) -> Result<usize, String> {
+    let Ok(project) = project(at) else { return Ok(0) };
+    let (list, _) = wc3_server::assets::read(&project)?;
+    download(&site(), &wc3_server::assets::lacks(&list))
+}
+
+fn project(at: &Path) -> Result<wc3_server::project::Project, String> {
+    let at = std::path::absolute(at).map_err(|e| format!("{}: {e}", at.display()))?;
+    let file = if at.is_dir() { at.join(wc3_server::project::MANIFEST) } else { at.clone() };
+    let manifest = wc3_server::project::find_manifest(&file).ok_or_else(|| format!("{}: no {} in it or above", at.display(), wc3_server::project::MANIFEST))?;
+    let text = std::fs::read_to_string(&manifest).map_err(|e| format!("{}: {e}", manifest.display()))?;
+    Ok(wc3_server::project::load(manifest.parent().unwrap_or(&at), &text).0)
+}
+
+/// The most a file of the store's may be.
+const FILE_MAX: u64 = 256 << 20;
+
+fn download(site: &str, names: &[String]) -> Result<usize, String> {
+    let kept = wc3_build::assets::Kept::user();
+    for n in names {
+        let r = ureq::get(&format!("{site}/api/assets/{n}")).call().map_err(|e| format!("{n}: {}", refused(e)))?;
+        let mut bytes = Vec::new();
+        r.into_reader().take(FILE_MAX).read_to_end(&mut bytes).map_err(|e| format!("{n}: {e}"))?;
+        kept.put(n, &bytes)?;
+    }
+    Ok(names.len())
 }
 
 fn upload(args: &Value) -> Result<Value, String> {
@@ -166,17 +264,9 @@ fn percent(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// The user's config folder's `wc3/warraft.json`.
+/// `warraft.json` in our programs' folder of the user's.
 fn store() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from)?;
-    let base = if cfg!(target_os = "macos") {
-        home.join("Library/Application Support")
-    } else if cfg!(windows) {
-        std::env::var_os("APPDATA").map(PathBuf::from).unwrap_or(home)
-    } else {
-        std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"))
-    };
-    Some(base.join("wc3").join("warraft.json"))
+    Some(wc3_build::assets::settings_folder()?.join("warraft.json"))
 }
 
 fn load() -> Value {

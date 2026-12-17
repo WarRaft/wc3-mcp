@@ -108,7 +108,7 @@ fn initialize(params: &Value) -> Value {
             Models (.mdx, .mdl): mdx_info for what's in one (geosets, materials, textures, sequences), mdx_text for it as MDL text, from disk, a map or the game's files. \
             txt2, XGM's markup (.txt2 articles): txt2_syntax before writing it, txt2_check, txt2_outline for \
             the parts of a big article with their lines, txt2_get for one part's text, txt2_html for the page. \
-            WarRaft (warraft.org): warraft_upload uploads a model or a texture on disk to its asset store as the user \
+            WarRaft (warraft.org): asset_add puts a model or a texture of its asset store in a project's map (assets.bni); warraft_upload uploads a model or a texture on disk to its asset store as the user \
             (signed in once in their browser); the post is then made with the site's own MCP (create_post, <files> the ids).",
     })
 }

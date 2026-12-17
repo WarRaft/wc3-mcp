@@ -37,7 +37,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` |
-  | `warraft.rs` | `warraft_upload` |
+  | `warraft.rs` | `warraft_upload`, `asset_add` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
@@ -535,6 +535,15 @@ a client registered with a loopback address, the browser opened at
 the token kept per site in the config folder's `wc3/warraft.json`
 (0600), signed in again once when the site refuses it. `site`: another
 site (one run locally).
+
+`asset_add`: a post's model or texture (its address, the look picked
+there) in a project's map: `GET /api/posts/<id>/assets` gives the sections
+of `assets.bni` (website-rs README "`assets.bni`"), the files they name
+and this computer lacks are downloaded (`GET /api/assets/<key>.<ext>`, no
+signing in), each checked against its key, then the sections written
+(`wc3_server::assets`). `project_build` and `test_map` download what's
+lacking first (`fetch`; nothing lacking: no network). `WARRAFT_URL`:
+another site.
 
 ### Reference: a script taken apart and run (`script.rs`)
 
