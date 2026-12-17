@@ -12,7 +12,7 @@
 //! project's map ([`add`]: the post's look as sections of `assets.bni`,
 //! `GET /api/posts/<id>/assets`), and the store's files its
 //! `assets.bni` names downloaded ([`fetch`]: `GET
-//! /api/assets/<key>.<ext>`, each checked against its key, kept once for
+//! /api/assets/<key>`, each checked against its key, kept once for
 //! every project). `wc3 asset-add`, `wc3 assets` and what builds a map
 //! (`wc3 build`, `wc3 test`, `project_build`, `test_map`) come here too.
 //!
@@ -51,11 +51,10 @@ pub fn tools() -> Value {
         },
         {
             "name": "asset_add",
-            "description": "Puts a model or a texture of WarRaft's asset store (warraft.org) in a project's map: the post's address as its page has it (`?look=`, `?skin=`: the look picked there) written as sections of the map's assets.bni (a folder root's), with its portrait and its icon (BTN…), and its files downloaded, checked, kept once for every project. Every file is known by its key, so editing the post later changes nothing in the map; the game's own files stay the player's. From then on the model is at `at` for every tool and view, and a build puts it in the map. The same model may be added at several paths in different looks. A section already at a path is replaced. Gives the paths: then name them in the object data (obj_set) or the code.",
+            "description": "Puts a model or a texture of WarRaft's asset store (warraft.org) in a project's map: the post's address as its page has it (`?look=`, `?skin=`: the look picked there) written as sections of the map's assets.bni (a folder root's): the model with its portrait, its icon; a model of the game's in other textures is the player's own, only those downloaded. The files are downloaded, checked, kept once for every project. Gives each asset's `reference` (`bundle:<hash>`, a model's with .mdl: of what it is, not of its name): name it so in the object data (obj_set: a model's or an icon's field) and the code, as it is. Every tool and view reads it so, as does wc3-run, which makes them as it opens the map; for the plain 1.26a the project's [build] says compatible=1. The same thing added twice is there once; `name` in assets.bni is a label, free to change; anything else changed there changes the reference.",
             "inputSchema": {"type": "object", "properties": {
                 "project": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
                 "post": {"type": "string", "description": "The post's address (https://warraft.org/post/<id>?look=…&skin=…) or its id (search_posts of the warraft MCP finds them)"},
-                "at": {"type": "string", "description": "Its path in the map (war3mapImported\\Blademaster.mdx; a texture's: .blp .tga); by its name when left out"},
             }, "required": ["project", "post"]},
         },
     ])
@@ -68,7 +67,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "asset_add" => {
             let said = |k: &str| args.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty());
             match (said("project"), said("post")) {
-                (Some(project), Some(post)) => add(Path::new(project), post, said("at")),
+                (Some(project), Some(post)) => add(Path::new(project), post),
                 _ => Err("project, post: where, and what".into()),
             }
         }
@@ -93,7 +92,7 @@ fn refused(e: ureq::Error) -> String {
 /// The element of the post `post` (its address with the look picked, or
 /// its id) in the map of the project at `at`: downloaded, then written in
 /// its `assets.bni`, so what reads it has its files.
-pub fn add(at: &Path, post: &str, path: Option<&str>) -> Result<Value, String> {
+pub fn add(at: &Path, post: &str) -> Result<Value, String> {
     let project = project(at)?;
     // Where it will be written: known before anything is downloaded.
     wc3_server::assets::file(&project)?;
@@ -107,16 +106,17 @@ pub fn add(at: &Path, post: &str, path: Option<&str>) -> Result<Value, String> {
     if id.len() != 24 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(format!("{post}: not a post's address or id"));
     }
-    let mut asked: Vec<String> = query.split('&').filter(|p| p.starts_with("look=") || p.starts_with("skin=")).map(String::from).collect();
-    if let Some(p) = path {
-        asked.push(format!("path={}", percent(p)));
-    }
+    let asked: Vec<&str> = query.split('&').filter(|p| p.starts_with("look=") || p.starts_with("skin=")).collect();
     let got: Value = ureq::get(&format!("{site}/api/posts/{id}/assets?{}", asked.join("&"))).call().map_err(|e| format!("{site}: {}", refused(e)))?.into_json().map_err(|e| format!("{site}: {e}"))?;
     let text = got["text"].as_str().ok_or_else(|| format!("{site}: no assets in its answer"))?;
-    let (list, _) = wc3_build::assets::parse(text);
-    let downloaded = download(&site, &wc3_server::assets::lacks(&list))?;
-    let (file, paths) = wc3_server::assets::add(&project, text)?;
-    Ok(json!({ "written": file, "path": got["path"], "paths": paths, "downloaded": downloaded }))
+    let (list, issues) = wc3_build::assets::parse(text);
+    if let Some((_, why)) = issues.first() {
+        return Err(format!("{site}: {why}"));
+    }
+    let downloaded = download(&site, &wc3_server::assets::catalog(&list).lacks())?;
+    let (file, added) = wc3_server::assets::add(&project, text)?;
+    let assets: Vec<Value> = added.iter().map(|a| json!({ "kind": if a.model { "model" } else { "texture" }, "name": wc3_build::assets::label(a), "reference": a.path() })).collect();
+    Ok(json!({ "written": file, "assets": assets, "downloaded": downloaded }))
 }
 
 /// The store's files the project's `assets.bni` names that aren't on this
@@ -125,7 +125,7 @@ pub fn add(at: &Path, post: &str, path: Option<&str>) -> Result<Value, String> {
 pub fn fetch(at: &Path) -> Result<usize, String> {
     let Ok(project) = project(at) else { return Ok(0) };
     let (list, _) = wc3_server::assets::read(&project)?;
-    download(&site(), &wc3_server::assets::lacks(&list))
+    download(&site(), &wc3_server::assets::catalog(&list).lacks())
 }
 
 fn project(at: &Path) -> Result<wc3_server::project::Project, String> {

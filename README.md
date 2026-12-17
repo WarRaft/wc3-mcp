@@ -539,9 +539,10 @@ site (one run locally).
 `asset_add`: a post's model or texture (its address, the look picked
 there) in a project's map: `GET /api/posts/<id>/assets` gives the sections
 of `assets.bni` (website-rs README "`assets.bni`"), the files they name
-and this computer lacks are downloaded (`GET /api/assets/<key>.<ext>`, no
+and this computer lacks are downloaded (`GET /api/assets/<key>`, no
 signing in), each checked against its key, then the sections written
-(`wc3_server::assets`). `project_build` and `test_map` download what's
+(`wc3_server::assets`). Given: each one's `reference` (`bundle:<hash>`),
+what the object data and the code name it by. `project_build` and `test_map` download what's
 lacking first (`fetch`; nothing lacking: no network). `WARRAFT_URL`:
 another site.
 
