@@ -31,7 +31,7 @@ w3g-rs = { path = "../w3g-rs" }
 wct-rs = { path = "../wct-rs" }
 shd-rs = { path = "../shd-rs" }
 fdf-rs = { path = "../fdf-rs" }
-blp = { path = "../blp-rs", default-features = false, features = ["encode"] }
+blp = { path = "../blp-rs", default-features = false }
 doo-rs = { path = "../doo-rs" }
 wtg-rs = { path = "../wtg-rs" }
 w3o-rs = { path = "../w3o-rs" }

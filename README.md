@@ -398,7 +398,7 @@ or `game` and `roots`:
 | Tool        | What it does |
 |-------------|------|
 | `blp_image` | a texture as a PNG picture and what it is (BLP1/BLP2 JPEG, palette, DXT; DDS; TGA; `war3map.shd`): version, encoding, alpha bits, its mips; from disk, inside a map, or through the layers as the game finds a texture (`.dds .tga .blp`); a mip of up to 1024 a side unless `mip` |
-| `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs, libjpeg-turbo): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
+| `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs: as ijl15.dll writes it, to the byte): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
 | `image_edit` | a picture edited as the image viewer's Edit does, the operations in order (crop, trim, square, rotate, flip, resize, pow2), written as BLP, PNG, TGA or JPEG by the path's extension; gives back the picture |
 | `project_new` | a project in a folder, as the extension's New Project: `wc3.bni` saying what each section is for (the extension's template), `map/`, `src/`, `icons/`; or of a map in it, the map its root |
 | `map_new` | a new map's World Editor files in a root: a tileset's, its ground tile, its size, classic or Reforged by the project's game |

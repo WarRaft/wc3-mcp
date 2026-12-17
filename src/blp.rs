@@ -1,8 +1,8 @@
 //! Textures: `blp_image` shows one (BLP, DDS, TGA; a map's war3map.shd)
 //! as a PNG with what it is (`wc3_server::texture`, the editor's own
 //! decoder); `blp_write` writes a picture (PNG, JPEG, GIF, TGA, BLP, DDS)
-//! as a BLP1 JPEG, the kind the game and World Editor use (`blp-rs`,
-//! libjpeg-turbo).
+//! as a BLP1 JPEG, the kind the game and World Editor use (`blp-rs`:
+//! as ijl15.dll writes it, to the byte).
 
 use serde_json::{Value, json};
 
