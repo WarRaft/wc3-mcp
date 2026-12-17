@@ -26,14 +26,14 @@ pub fn tools() -> Value {
         },
         {
             "name": "blp_write",
-            "description": "Writes a picture as a BLP1 JPEG (what the game's and World Editor's textures are): from a PNG, JPEG, GIF, TGA, BLP or DDS on disk. Alpha kept when the picture has any (8 bits), none otherwise; a side not a power of two scaled up to one; its mips made down to 1 pixel unless `mips` says how many.",
+            "description": "Writes a picture as a BLP1 JPEG (what the game's and World Editor's textures are): from a PNG, JPEG, GIF, TGA, BLP or DDS on disk. Alpha kept when the picture has any (8 bits), none otherwise; a side not a power of two scaled up to one; its mips made down to 1 pixel, or `mips`: 1 the base alone (a texture with some of its mips but not all the game draws black: refused).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "from": {"type": "string", "description": "The picture on disk"},
                     "path": {"type": "string", "description": "The .blp to write"},
                     "quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "The JPEG's quality (default 85, World Editor's)"},
-                    "mips": {"type": "integer", "minimum": 1, "maximum": 16, "description": "Mips in all, the base one included"},
+                    "mips": {"type": "integer", "minimum": 1, "maximum": 16, "description": "1: the base mip alone; left out: all of them (some but not all: refused, the game draws such a texture black)"},
                 },
                 "required": ["from", "path"],
             },
@@ -110,7 +110,7 @@ fn write(args: &Value) -> Result<Value, String> {
         }
     };
     let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(85).clamp(1, 100) as u8;
-    let mips = args.get("mips").and_then(Value::as_u64).map(|m| blp::EncodeMipOptions { mip_count: Some(m as usize), ..Default::default() });
+    let mips = wc3_server::texture::mip_options(args.get("mips").and_then(Value::as_u64).unwrap_or(0).min(255) as u8, w, h).map_err(|e| format!("{path}: {e}"))?;
     let image = blp::AnyImage::from_rgba(rgba, w, h).map_err(|e| format!("{e:?}"))?;
     let out = image.encode(&blp::EncodeOptions::Blp { quality, mip_options: mips, raw: None }).map_err(|e| format!("{path}: {e:?}"))?;
     let back = wc3_server::texture::decode(&out);
