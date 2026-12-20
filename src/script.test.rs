@@ -559,3 +559,77 @@ endfunction",
     // Made inside: entered; moved inside: nothing; out: left; back: entered.
     assert_eq!(s.globals["udg_log"], "\"+-+\"");
 }
+
+const TABLES: &str = "
+type agent extends handle
+type unit extends agent
+type player extends agent
+type hashtable extends agent
+native Player takes integer number returns player
+native CreateUnit takes player id, integer unitid, real x, real y, real face returns unit
+native InitHashtable takes nothing returns hashtable
+native StringHash takes string s returns integer
+native I2S takes integer i returns string
+native SaveInteger takes hashtable table, integer parentKey, integer childKey, integer value returns nothing
+native SaveReal takes hashtable table, integer parentKey, integer childKey, real value returns nothing
+native SaveUnitHandle takes hashtable table, integer parentKey, integer childKey, unit whichUnit returns boolean
+native LoadInteger takes hashtable table, integer parentKey, integer childKey returns integer
+native LoadReal takes hashtable table, integer parentKey, integer childKey returns real
+native LoadUnitHandle takes hashtable table, integer parentKey, integer childKey returns unit
+native HaveSavedInteger takes hashtable table, integer parentKey, integer childKey returns boolean
+native RemoveSavedInteger takes hashtable table, integer parentKey, integer childKey returns nothing
+native FlushChildHashtable takes hashtable table, integer parentKey returns nothing
+";
+
+/// StringHash is the game's (SStrHash2, case and slashes made one), and a
+/// hashtable keeps what's saved: by key and kind, removed and flushed.
+#[test]
+fn string_hash_and_hashtables() {
+    let src = r#"globals
+    hashtable h = null
+    integer array n
+    real r = 0.0
+    boolean b = false
+    unit u = null
+endglobals
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+    local integer i = 0
+    set h = InitHashtable()
+    set n[0] = StringHash("hello")
+    set n[1] = StringHash("Units/Human")
+    set n[2] = StringHash("UNITS\\HUMAN")
+    set n[3] = StringHash("")
+    loop
+        exitwhen i == 3
+        call SaveInteger(h, StringHash("customUI|" + I2S(i)), 0, 10 + i)
+        set i = i + 1
+    endloop
+    set n[4] = LoadInteger(h, StringHash("customUI|1"), 0)
+    set n[5] = LoadInteger(h, StringHash("customUI|2"), 0)
+    call SaveReal(h, 7, 7, 1.5)
+    set n[6] = LoadInteger(h, 7, 7)
+    set r = LoadReal(h, 7, 7)
+    call SaveUnitHandle(h, 1, 2, CreateUnit(Player(0), 1, 0.0, 0.0, 0.0))
+    set u = LoadUnitHandle(h, 1, 2)
+    call RemoveSavedInteger(h, StringHash("customUI|1"), 0)
+    set b = HaveSavedInteger(h, StringHash("customUI|1"), 0) or not HaveSavedInteger(h, StringHash("customUI|0"), 0)
+    call FlushChildHashtable(h, StringHash("customUI|2"))
+    set n[7] = LoadInteger(h, StringHash("customUI|2"), 0)
+endfunction
+"#;
+    let s = state(TABLES.as_bytes(), b"", src.as_bytes(), 0.0).unwrap();
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    let g = |k: &str| s.globals.get(k).cloned().unwrap_or_default();
+    assert_eq!(g("n[0]"), "-1801350911");
+    assert_eq!(g("n[1]"), g("n[2]"));
+    assert!(!s.globals.contains_key("n[3]") || g("n[3]") == "0");
+    assert_eq!((g("n[4]"), g("n[5]")), ("11".into(), "12".into()));
+    // An integer and a real under one key are apart.
+    assert!(!s.globals.contains_key("n[6]") || g("n[6]") == "0");
+    assert_eq!(g("r"), "1.5");
+    assert_ne!(g("u"), "null");
+    assert_eq!(g("b"), "false");
+    assert!(!s.globals.contains_key("n[7]") || g("n[7]") == "0");
+}

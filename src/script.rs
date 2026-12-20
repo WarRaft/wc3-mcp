@@ -44,7 +44,7 @@ pub fn tools() -> Json {
         },
         {
             "name": "jass_state",
-            "description": "A map's script run as the game starts it, on jass-vm (wc3-run's VM) with a host that has no game: the globals set, `config`, `main` (with the initialization triggers it runs: TriggerExecute and TriggerEvaluate run the trigger's actions and conditions, ExecuteFunc its function), then `seconds` of the game's time (timers, triggers' timer events, waits). What it leaves is a virtual map: each object a native made (a unit, a trigger, a timer ...) named by the global holding it (gg_trg_Init, udg_Hero[1]), else by the call that made it (`CreateUnit(Player(10), 1848586288, 3416.8, 1501.9, 269.643)`, its objects by their names), with every call made on it in order; the calls on nothing (SetCameraBounds ...); every global's value (an array's elements set) and what went wrong (a fault, the operations' limit). The host keeps units, destructables and items (type, owner, place, alive), locations and rects, so enumerations find them (GroupEnumUnitsOfPlayer, ...InRect, ...InRange, EnumDestructablesInRect, EnumItemsInRect; their filters run), in the order of their places, never of their making; groups and forces keep their members (ForGroup, ForForce, FirstOfGroup); triggers can be disabled. Natives that only read give the same object for the same call (Player(0), Convert*, Get*); values are a host's without a game: numbers and strings worked out (I2S, SubString, Sin ...), GetRandomInt its lowest, a unit's life 100 alive and 0 dead, the rest zero, false or null. With `with` (another script, the same map) the two are compared: objects in one only, objects with other calls, calls on nothing in one only, globals of other values. The game's common.j and Blizzard.j from the project's game= and roots (or `game`, `roots`).",
+            "description": "A map's script run as the game starts it, on jass-vm (wc3-run's VM) with a host that has no game: the globals set, `config`, `main` (with the initialization triggers it runs: TriggerExecute and TriggerEvaluate run the trigger's actions and conditions, ExecuteFunc its function), then `seconds` of the game's time (timers, triggers' timer events, waits). What it leaves is a virtual map: each object a native made (a unit, a trigger, a timer ...) named by the global holding it (gg_trg_Init, udg_Hero[1]), else by the call that made it (`CreateUnit(Player(10), 1848586288, 3416.8, 1501.9, 269.643)`, its objects by their names), with every call made on it in order; the calls on nothing (SetCameraBounds ...); every global's value (an array's elements set) and what went wrong (a fault, the operations' limit). The host keeps units, destructables and items (type, owner, place, alive), locations and rects, so enumerations find them (GroupEnumUnitsOfPlayer, ...InRect, ...InRange, EnumDestructablesInRect, EnumItemsInRect; their filters run), in the order of their places, never of their making; groups and forces keep their members (ForGroup, ForForce, FirstOfGroup); triggers can be disabled. Natives that only read give the same object for the same call (Player(0), Convert*, Get*); values are a host's without a game: numbers and strings worked out (I2S, SubString, Sin ..., StringHash the game's), hashtables kept (Load* gives what Save* put, by key and kind; HaveSaved*, RemoveSaved*, Flush*), GetRandomInt its lowest, a unit's life 100 alive and 0 dead, the rest zero, false or null. With `with` (another script, the same map) the two are compared: objects in one only, objects with other calls, calls on nothing in one only, globals of other values. The game's common.j and Blizzard.j from the project's game= and roots (or `game`, `roots`).",
             "inputSchema": {"type": "object", "properties": {
                 "path": file("The script"),
                 "archive": {"type": "string", "description": "A map (.w3x, .w3m) to read `path` from"},
@@ -753,6 +753,33 @@ pub struct Virtual {
     pub problems: Vec<String>,
     /// Threads run inside natives deep.
     depth: usize,
+    /// Hashtables' values: by table, parent key, child key and kind (the
+    /// game keeps an integer, a real, a boolean, a string and a handle
+    /// under one key apart: `LoadInteger` after `SaveReal` gives 0).
+    tables: HashMap<(u32, i32, i32, Slot), Value>,
+}
+
+/// A hashtable's kinds of value.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Slot {
+    Integer,
+    Real,
+    Boolean,
+    Str,
+    Handle,
+}
+
+/// The slot a hashtable native's name says (`SaveInteger`, `LoadUnitHandle`,
+/// `HaveSavedString`, `RemoveSavedHandle` ...), after its verb.
+fn slot(rest: &str) -> Option<Slot> {
+    Some(match rest {
+        "Integer" => Slot::Integer,
+        "Real" => Slot::Real,
+        "Boolean" => Slot::Boolean,
+        "Str" | "String" => Slot::Str,
+        _ if rest.ends_with("Handle") => Slot::Handle,
+        _ => return None,
+    })
 }
 
 const LIMIT: u32 = 50_000_000;
@@ -848,7 +875,7 @@ impl Virtual {
     /// Runs `f` with `args` till it ends, waits (kept) or fails (said).
     fn run(&mut self, vm: &Vm, f: u32, args: Vec<Value>, what: &str) -> Option<Value> {
         if self.depth > 64 {
-            self.problems.push(format!("{what}: threads run inside natives 64 deep: not run"));
+            self.problems.push(format!("{what}: threads run inside natives 64 deep: {} not run", vm.program.functions[f as usize].name));
             return None;
         }
         self.depth += 1;
@@ -1118,6 +1145,11 @@ impl Virtual {
             "Pow" => f(r(0).powf(r(1))),
             "Deg2Rad" => f(r(0).to_radians()),
             "Rad2Deg" => f(r(0).to_degrees()),
+            // The game's: Storm's SStrHash2 of the text made upper case.
+            "StringHash" => Value::Int(match a.first() {
+                Some(Value::Str(Some(s))) => jass_rs::string_hash::string_hash(s),
+                _ => 0,
+            }),
             "GetRandomInt" => Value::Int(i(0).min(i(1))),
             "GetRandomReal" => f(r(0).min(r(1))),
             _ => return None,
@@ -1557,6 +1589,41 @@ impl Host for Virtual {
             "SetUnitOwner" => {
                 if let (Some(x), Some(p)) = (h(0).and_then(|u| self.widgets.get_mut(&u)), h(1)) {
                     x.owner = p;
+                }
+                Value::Unset
+            }
+            // Hashtables: kept, so what's loaded is what was saved. A save
+            // is the table's state too (its call kept on it).
+            n if n.starts_with("Save") && slot(&n[4..]).is_some() => {
+                if let (Some(t), Some(v)) = (h(0), args.get(3)) {
+                    self.tables.insert((t, i(1), i(2), slot(&n[4..]).expect("a slot")), v.clone());
+                }
+                Value::Bool(true)
+            }
+            n if n.starts_with("Load") && slot(&n[4..]).is_some() => {
+                let key = h(0).map(|t| (t, i(1), i(2), slot(&n[4..]).expect("a slot")));
+                return Ok(key.and_then(|k| self.tables.get(&k).cloned()).unwrap_or_else(|| returns.zero()));
+            }
+            n if n.starts_with("HaveSaved") && slot(&n[9..]).is_some() => {
+                let key = h(0).map(|t| (t, i(1), i(2), slot(&n[9..]).expect("a slot")));
+                return Ok(Value::Bool(key.is_some_and(|k| self.tables.contains_key(&k))));
+            }
+            n if n.starts_with("RemoveSaved") && slot(&n[11..]).is_some() => {
+                if let Some(t) = h(0) {
+                    self.tables.remove(&(t, i(1), i(2), slot(&n[11..]).expect("a slot")));
+                }
+                Value::Unset
+            }
+            "FlushChildHashtable" => {
+                if let Some(t) = h(0) {
+                    let parent = i(1);
+                    self.tables.retain(|k, _| !(k.0 == t && k.1 == parent));
+                }
+                Value::Unset
+            }
+            "FlushParentHashtable" => {
+                if let Some(t) = h(0) {
+                    self.tables.retain(|k, _| k.0 != t);
                 }
                 Value::Unset
             }

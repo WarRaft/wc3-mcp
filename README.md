@@ -566,7 +566,13 @@ another site.
   `#2`), so order and handle numbers never matter; a call goes on its
   first object, else on nothing (`world`). Natives that read (`Get*`,
   `Convert*`, `Is*`, `Player` ...) give one object per call; numbers and
-  strings worked out, `GetRandom*` the lowest, the rest zero.
+  strings worked out (`StringHash` the game's: jass-rs `string_hash`),
+  `GetRandom*` the lowest, the rest zero.
+  - **Hashtables** keep values by table, parent and child key, and kind
+    (integer, real, boolean, string, handle apart, as the game: `LoadInteger`
+    after `SaveReal` gives 0): `Save*`, `Load*`, `HaveSaved*`,
+    `RemoveSaved*`, `FlushChildHashtable`, `FlushParentHashtable`. A save
+    is also a call on the table (its state).
   - **The map:** units, destructables, items (type, owner, place,
     facing, alive; `CreateUnit*`, `Kill*`, `Remove*`, `SetUnitX` ...),
     locations, rects (`GetWorldBounds` everything: the bounds aren't
