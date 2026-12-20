@@ -633,3 +633,87 @@ endfunction
     assert_eq!(g("b"), "false");
     assert!(!s.globals.contains_key("n[7]") || g("n[7]") == "0");
 }
+
+/// One map built twice: names private to a library written otherwise
+/// (`Lib__x`, `Lib_x`), a build's machinery of its own, a trigger more
+/// made first. Compared, only that trigger (and its action) differs.
+#[test]
+fn a_comparison_pairs_renames_and_objects_made_alike_and_leaves_machinery_out() {
+    let src = |p: &str, extra: &str, machinery: &str| {
+        format!(
+            "globals
+    integer {p}count = 0
+    trigger array {p}ts
+    {machinery}
+endglobals
+function {p}act takes nothing returns nothing
+    set {p}count = {p}count + 1
+endfunction
+function {p}make takes integer i returns nothing
+    set {p}ts[i] = CreateTrigger()
+    call TriggerAddAction({p}ts[i], function {p}act)
+endfunction
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+{extra}
+    call {p}make(0)
+    call {p}make(1)
+    call TriggerAddAction(CreateTrigger(), function {p}act)
+    call TriggerAddAction(CreateTrigger(), function {p}act)
+    call TriggerExecute({p}ts[1])
+    call ExecuteFunc(\"{p}act\")
+endfunction
+"
+        )
+    };
+    let common = format!("{COMMON}native ExecuteFunc takes string funcName returns nothing\n");
+    let a = src("Lib__", "", "integer st__x = 1");
+    let b = src("Lib_", "    call TriggerAddAction(CreateTrigger(), function config)", "integer wcb__y = 2");
+    let map = renames(&a, &b).unwrap();
+    assert_eq!(map.get("Lib_count").map(String::as_str), Some("Lib__count"), "{map:?}");
+    assert_eq!(map.get("Lib_act").map(String::as_str), Some("Lib__act"), "{map:?}");
+    assert_eq!(map.get("Lib_make").map(String::as_str), Some("Lib__make"), "{map:?}");
+    let run = |s: &str| state(common.as_bytes(), b"", s.as_bytes(), 0.0).unwrap();
+    let (x, y) = (run(&a), run(&b).renamed(&map));
+    assert_eq!(x.globals["Lib__count"], "2");
+    let c = compare(&x, &y, false);
+    assert!(c.only_here.is_empty() && c.other_calls.is_empty() && c.world.is_empty() && c.globals.is_empty(), "{:?} {:?} {:?}", c.only_here, c.other_calls, c.globals);
+    // The trigger, and the action it was given.
+    assert_eq!(c.only_there.len(), 2, "{:?}", c.only_there);
+    assert!(c.only_there.iter().any(|n| y.objects[n].iter().any(|l| l.contains("function config"))), "{:?}", c.only_there);
+    // The machinery kept: its globals differ.
+    let c = compare(&x, &y, true);
+    assert_eq!(c.globals.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["st__x", "wcb__y"]);
+    // Without renames, the names are all that differs.
+    assert!(!compare(&x, &run(&b), false).globals.is_empty());
+}
+
+/// Names outside strings, a string that's a name whole; any text kept.
+#[test]
+fn renamed_text_keeps_strings() {
+    let map: HashMap<String, String> = [("Lib_a".to_string(), "Lib__a".to_string())].into();
+    assert_eq!(renamed("f(Lib_a, \"Lib_a\", \"Lib_a и \\\"ё\\\"\", Lib_ab)", &map), "f(Lib__a, \"Lib__a\", \"Lib_a и \\\"ё\\\"\", Lib_ab)");
+}
+
+/// Functions of one tree, many alike: paired by their names but for
+/// underscores, and their trees' names with them.
+#[test]
+fn functions_alike_pair_by_names_but_for_underscores() {
+    let src = |p: &str| {
+        let mut s = String::from("globals\n");
+        for n in ["A", "B", "C"] {
+            s += &format!("    integer {n}{p}ID = 0\n");
+        }
+        s += "endglobals\n";
+        for n in ["A", "B", "C"] {
+            s += &format!("function {n}{p}cond takes nothing returns boolean\n    return {n}{p}ID == 1\nendfunction\n");
+        }
+        s
+    };
+    let map = renames(&src("___"), &src("_")).unwrap();
+    for n in ["A", "B", "C"] {
+        assert_eq!(map.get(&format!("{n}_cond")), Some(&format!("{n}___cond")), "{map:?}");
+        assert_eq!(map.get(&format!("{n}_ID")), Some(&format!("{n}___ID")), "{map:?}");
+    }
+}

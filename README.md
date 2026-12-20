@@ -548,10 +548,12 @@ another site.
 
 ### Reference: a script taken apart and run (`script.rs`)
 
-- **`jass_tree`:** a JASS file's functions: calls (the file's own, `api`
+- **`jass_tree`:** a JASS file's functions (a map's `war3map.j` read
+  as strict JASS, the game's: `this` a name; another file by its header): calls (the file's own, `api`
   the rest), `function F` references, globals read and set, callers, and
   the anonymized tree (parameters `P0..`, locals `L0..`; `anonymize=all`
-  also functions `F0..`, globals `G0..`), its hash. `inline`: a call of a
+  also functions `F0..`, globals `G0..`, and a string that's a
+  function's name whole, `ExecuteFunc("F0")`), its hash. `inline`: a call of a
   value-only function taking nothing (`return e`, or World Editor's
   guards-and-return condition, folded to `and`/`or`) is its value;
   `set <local> = null` and `= null` initializers out unless `nulls`.
@@ -610,8 +612,27 @@ another site.
     `GetTriggeringRegion`, `GetTriggerPlayer`, `GetTriggerEventId`;
     null outside an event, `GetKillingUnit` always: nothing here kills).
   - **Not modelled:** the other events of the game (a player types, a
-    unit is attacked, casts, picks an item), orders, abilities,
-    hashtables' values.
+    unit is attacked, casts, picks an item), orders, abilities.
+  - **`with`, compared** (`compare`): first the names `with` has for
+    what `path` names otherwise (`renames`: two builds' private names,
+    `Lib__x` / `Lib_x`), paired by the functions whose `anonymize=all`
+    trees are the same (a function of the same name in both, or the one
+    function of its tree among those in one script only, or among those
+    of one tree the one named alike but for underscores), their trees'
+    `G`/`F` names by place, each with the one it's paired with most, both
+    ways, never a name both declare; in rounds (a pair found tells the
+    functions it names apart) till nothing new; last, of the names left,
+    one alike but for underscores, the only one so on each side (a
+    constant no paired function reads). `with`'s state is said with those
+    names (outside strings, and a string that's a name whole).
+    Objects made alike (`X #1`, `X #2`) are paired by their calls with the
+    numbers taken out, whatever their numbers, the rest by order (other
+    calls), and globals holding them compared through that pairing. A
+    build's machinery (`machinery`: JassHelper's `si__`, `st__`, `sa__`,
+    `f__`, `jasshelper__`, wc3-build's `wcb__`; globals, the objects
+    they hold and those made of its functions, `Condition(function
+    sa__S_m)`) is left out unless asked; `renames: false` compares the
+    names as they are.
 - **Found with it (2026-12-15), Diablo III beta, World Editor's
   `war3map.j` against wc3-build's:** the same 17,058 objects, world
   calls and globals after 10 minutes of the game's time (units
