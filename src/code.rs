@@ -82,6 +82,7 @@ pub fn tools() -> Value {
                 "inline": {"type": "boolean", "description": "As JassHelper inlines: a one-line function's calls are what its line does, where nothing can change (each parameter read once, in order, calls after them) (default false)"},
                 "dead_code": {"type": "boolean", "description": "The functions and globals nothing reachable from main and config uses left out (default false)"},
                 "string_hash": {"type": "boolean", "description": "StringHash(\"text\") of an ASCII literal made the number the game gives (its SStrHash2), so the game hashes nothing as it runs (default false)"},
+                "array_size": {"type": "integer", "description": "The elements of one of the game's arrays, its JASS_MAX_ARRAY_SIZE (default 8192; some modified games have more): an array sized past the rest is split, and a struct without a size that has array members has as many instances as their elements fit in one (JassHelper's 8191 / size - 1)"},
             }},
         },
         {
@@ -490,7 +491,7 @@ fn build(args: &Value) -> Result<Value, String> {
         .collect::<Result<_, String>>()?;
     let sources: Vec<(wc3_build::from_jass::Source, jass_rs::Dialect)> = texts.iter().map(|(name, text)| (wc3_build::from_jass::Source { name, text }, jass_rs::Dialect::JassVm)).collect();
     let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
-    let options = wc3_build::jass::Options { uglify: flag("uglify"), inline: flag("inline"), dead_code: flag("dead_code"), string_hash: flag("string_hash"), ..Default::default() };
+    let options = wc3_build::jass::Options { uglify: flag("uglify"), inline: flag("inline"), dead_code: flag("dead_code"), string_hash: flag("string_hash"), array_size: args.get("array_size").and_then(Value::as_i64).filter(|n| *n >= 2).unwrap_or(wc3_build::jass::ARRAY_SIZE), ..Default::default() };
     // JassHelper's `//! import "path"`: beside the file importing it.
     let import = |from: &str, path: &str| -> Option<(String, String)> {
         let p = std::path::Path::new(from).parent()?.join(path.replace('\\', "/"));
