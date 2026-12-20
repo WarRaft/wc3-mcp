@@ -44,7 +44,7 @@ pub fn tools() -> Json {
         },
         {
             "name": "jass_state",
-            "description": "A map's script run as the game starts it, on jass-vm (wc3-run's VM) with a host that has no game: the globals set, `config`, `main` (with the initialization triggers it runs: TriggerExecute and TriggerEvaluate run the trigger's actions and conditions, ExecuteFunc its function), then `seconds` of the game's time (timers, triggers' timer events, waits). What it leaves is a virtual map: each object a native made (a unit, a trigger, a timer ...) named by the global holding it (gg_trg_Init, udg_Hero[1]), else by the call that made it (`CreateUnit(Player(10), 1848586288, 3416.8, 1501.9, 269.643)`, its objects by their names), with every call made on it in order; the calls on nothing (SetCameraBounds ...); every global's value (an array's elements set) and what went wrong (a fault, the operations' limit). The host keeps units, destructables and items (type, owner, place, alive), locations and rects, so enumerations find them (GroupEnumUnitsOfPlayer, ...InRect, ...InRange, EnumDestructablesInRect, EnumItemsInRect; their filters run), in the order of their places, never of their making; groups and forces keep their members (ForGroup, ForForce, FirstOfGroup); triggers can be disabled. Natives that only read give the same object for the same call (Player(0), Convert*, Get*); values are a host's without a game: numbers and strings worked out (I2S, SubString, Sin ..., StringHash the game's), hashtables kept (Load* gives what Save* put, by key and kind; HaveSaved*, RemoveSaved*, Flush*), GetRandomInt its lowest, a unit's life 100 alive and 0 dead, the rest zero, false or null. With `with` (another script, the same map) the two are compared: objects in one only, objects with other calls, calls on nothing in one only, globals of other values; `with`'s names for what `path` names otherwise paired first (renames), objects made alike (X #1, X #2) paired by what was done with them whatever their numbers, a build's machinery left out. The game's common.j and Blizzard.j from the project's game= and roots (or `game`, `roots`).",
+            "description": "A map's script run as the game starts it, on jass-vm (wc3-run's VM) with a host that has no game: the globals set, `config`, `main` (with the initialization triggers it runs: TriggerExecute and TriggerEvaluate run the trigger's actions and conditions, ExecuteFunc its function), then `seconds` of the game's time (timers, triggers' timer events, waits). What it leaves is a virtual map: each object a native made (a unit, a trigger, a timer ...) named by the global holding it (gg_trg_Init, udg_Hero[1]), else by the call that made it (`CreateUnit(Player(10), 1848586288, 3416.8, 1501.9, 269.643)`, its objects by their names), with every call made on it in order; the calls on nothing (SetCameraBounds ...); every global's value (an array's elements set) and what went wrong (a fault, the operations' limit). The host keeps units, destructables and items (type, owner, place, alive), locations and rects, so enumerations find them (GroupEnumUnitsOfPlayer, ...InRect, ...InRange, EnumDestructablesInRect, EnumItemsInRect; their filters run), in the order of their places, never of their making; groups and forces keep their members (ForGroup, ForForce, FirstOfGroup); triggers can be disabled. Natives that only read give the same object for the same call (Player(0), Convert*, Get*); values are a host's without a game: numbers and strings worked out (I2S, SubString, Sin ..., StringHash the game's), hashtables kept (Load* gives what Save* put, by key and kind; HaveSaved*, RemoveSaved*, Flush*), GetRandomInt its lowest, a unit's life 100 alive and 0 dead, the rest zero, false or null. With `with` (another script, the same map) the two are compared: objects in one only, objects with other calls, calls on nothing in one only, globals of other values; `with`'s names for what `path` names otherwise paired first (renames), objects made alike (X #1, X #2) paired by what was done with them whatever their numbers, a build's machinery left out; struct instances (JassHelper's and wc3-build's free lists, si__R_V) paired by the order they were made in and what their fields hold, so one made in one only is that, not every later one renumbered (`instances`: each family's live instances here and there, how many paired have another number, those in one only; their fields, and a field or global holding an instance, compared through the pairing). The game's common.j and Blizzard.j from the project's game= and roots (or `game`, `roots`).",
             "inputSchema": {"type": "object", "properties": {
                 "path": file("The script"),
                 "archive": {"type": "string", "description": "A map (.w3x, .w3m) to read `path` from"},
@@ -555,7 +555,7 @@ fn tree_tool(args: &Json) -> Result<Json, String> {
     let read = |key: &str, archive: &str| -> Result<Vec<Function>, String> {
         let text = text_of(&read_arg(args, key, archive)?);
         let map = source::arg_str(args, key)?.replace('\\', "/").to_lowercase().ends_with("war3map.j");
-        functions_as(&text, o, if map { jass_rs::lexer::Dialect::Strict } else { jass_rs::lexer::Dialect::detect(&text) })
+        if map { functions_as(&text, o, jass_rs::lexer::Dialect::Strict) } else { functions(&text, o) }
     };
     let here = read("path", "archive")?;
     let only = args.get("function").and_then(Json::as_str);
@@ -2069,15 +2069,319 @@ fn base_name(n: &str) -> &str {
 /// here, there]`). Objects made alike (`X #1`, `X #2`) are paired by what
 /// was done with them, whatever their numbers, and globals holding them
 /// by that.
+/// Struct instances (with `families`, [`families`]) are paired by the
+/// order they were made in and what their fields hold, so one made in one
+/// only is that, not every later one renumbered: their fields compared
+/// through that pairing, a field or global holding an instance by it too.
 pub struct Comparison {
     pub only_here: Vec<String>,
     pub only_there: Vec<String>,
     pub other_calls: Vec<(String, String, Vec<String>)>,
     pub world: Vec<(String, i64)>,
     pub globals: Vec<(String, Option<String>, Option<String>)>,
+    pub instances: Vec<Instances>,
 }
 
-pub fn compare(here: &State, there: &State, keep_machinery: bool) -> Comparison {
+/// A family's instances compared: how many live in each, how many of
+/// those paired have another number there, the ones in one only (`R[i]`
+/// with its fields).
+#[derive(Debug)]
+pub struct Instances {
+    pub root: String,
+    pub here: usize,
+    pub there: usize,
+    pub renumbered: usize,
+    pub only_here: Vec<String>,
+    pub only_there: Vec<String>,
+}
+
+/// Each struct of scripts built as JassHelper builds (JassHelper's,
+/// wc3-build's) with the root of its family: the free list (`si__R_V`)
+/// its `s__S_deallocate` reads or sets.
+pub fn families(texts: &[&str]) -> Families {
+    let o = Options { all: false, inline: false, nulls: false };
+    let mut out = HashMap::new();
+    let mut members = HashSet::new();
+    for t in texts {
+        members.extend(array_members(t));
+        let Ok(fs) = functions_as(t, o, jass_rs::lexer::Dialect::Strict) else { continue };
+        for f in fs {
+            let Some(st) = f.name.strip_prefix("s__").and_then(|n| n.strip_suffix("_deallocate")) else { continue };
+            if let Some(root) = f.reads.iter().chain(&f.sets).find_map(|g| g.strip_prefix("si__").and_then(|g| g.strip_suffix("_V"))) {
+                out.insert(st.to_string(), root.to_string());
+            }
+        }
+    }
+    Families { roots: out, array_members: members }
+}
+
+/// The structs of scripts built as JassHelper builds: each one's family's
+/// root, and the arrays of their array members (`s__S_f[this * k + i]`),
+/// which aren't an instance's own field by its number.
+#[derive(Default)]
+pub struct Families {
+    pub roots: HashMap<String, String>,
+    pub array_members: HashSet<String>,
+}
+
+/// The globals `s__...` a script indexes as an array member's
+/// (`s__S_f[x * k + ...]`, `k` a number).
+fn array_members(text: &str) -> HashSet<String> {
+    let b = text.as_bytes();
+    let word = |c: u8| c.is_ascii_alphanumeric() || c == b'_';
+    let mut out = HashSet::new();
+    let mut at = 0;
+    while let Some(p) = text[at..].find('[') {
+        let open = at + p;
+        at = open + 1;
+        let mut s = open;
+        while s > 0 && word(b[s - 1]) {
+            s -= 1;
+        }
+        let name = &text[s..open];
+        if !name.starts_with("s__") {
+            continue;
+        }
+        // `x * k +`
+        let rest = text[open + 1..].trim_start();
+        let n = rest.bytes().take_while(|c| word(*c)).count();
+        let Some(rest) = rest[n..].trim_start().strip_prefix('*').map(str::trim_start) else { continue };
+        let d = rest.bytes().take_while(u8::is_ascii_digit).count();
+        if n > 0 && d > 0 && rest[d..].trim_start().starts_with('+') {
+            out.insert(name.to_string());
+        }
+    }
+    out
+}
+
+/// The pairs of `a` and `b` alike in their order (Myers' diff); past its
+/// room, each value's `k`-th in `a` with its `k`-th in `b`.
+fn align<T: PartialEq + std::hash::Hash + Eq>(a: &[T], b: &[T]) -> Vec<(usize, usize)> {
+    let (n, m) = (a.len() as i64, b.len() as i64);
+    let max = n + m;
+    let w = (2 * max + 3) as usize;
+    let mut v = vec![0i64; w];
+    let mut trace: Vec<Vec<i64>> = Vec::new();
+    let at = |k: i64| (k + max + 1) as usize;
+    let mut end = None;
+    'search: for d in 0..=max {
+        if (d as usize + 1) * w > 40_000_000 {
+            break;
+        }
+        trace.push(v.clone());
+        let mut k = -d;
+        while k <= d {
+            let mut x = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { v[at(k + 1)] } else { v[at(k - 1)] + 1 };
+            let mut y = x - k;
+            while x < n && y < m && a[x as usize] == b[y as usize] {
+                x += 1;
+                y += 1;
+            }
+            v[at(k)] = x;
+            if x >= n && y >= m {
+                end = Some(d);
+                break 'search;
+            }
+            k += 2;
+        }
+    }
+    let Some(dd) = end else {
+        let mut seen: HashMap<&T, Vec<usize>> = HashMap::new();
+        for (j, x) in b.iter().enumerate().rev() {
+            seen.entry(x).or_default().push(j);
+        }
+        return a.iter().enumerate().filter_map(|(i, x)| seen.get_mut(x).and_then(Vec::pop).map(|j| (i, j))).collect();
+    };
+    let (mut x, mut y) = (n, m);
+    let mut pairs = Vec::new();
+    for d in (0..=dd).rev() {
+        let v = &trace[d as usize];
+        let k = x - y;
+        let pk = if k == -d || (k != d && v[at(k - 1)] < v[at(k + 1)]) { k + 1 } else { k - 1 };
+        let px = v[at(pk)];
+        let py = px - pk;
+        while x > px && y > py {
+            pairs.push(((x - 1) as usize, (y - 1) as usize));
+            x -= 1;
+            y -= 1;
+        }
+        if d > 0 {
+            x = px;
+            y = py;
+        }
+    }
+    pairs.reverse();
+    pairs
+}
+
+/// A global's name and index: `a[3]` → (`a`, 3).
+fn element(k: &str) -> Option<(&str, i64)> {
+    let (b, rest) = k.split_once('[')?;
+    Some((b, rest.strip_suffix(']')?.parse().ok()?))
+}
+
+/// The instance pairing of [`compare`]: `there`'s globals given back as
+/// here's (an instance's fields under its paired number, an instance held
+/// as its paired one; those of instances in one only left out), and each
+/// family compared.
+fn pair_instances(here: &BTreeMap<String, String>, there: &BTreeMap<String, String>, fam: &Families) -> (BTreeMap<String, String>, HashSet<String>, Vec<Instances>) {
+    let families = &fam.roots;
+    let mut roots: Vec<&String> = families.values().collect::<HashSet<_>>().into_iter().collect();
+    roots.sort();
+    let count = |g: &BTreeMap<String, String>, r: &str| g.get(&format!("si__{r}_I")).and_then(|v| v.parse::<i64>().ok()).unwrap_or(0);
+    let live = |g: &BTreeMap<String, String>, r: &str| -> Vec<i64> { (1..=count(g, r)).filter(|i| g.get(&format!("si__{r}_V[{i}]")).is_some_and(|v| v == "-1")).collect() };
+    // Each family's fields: `s__S_f`, the longest struct `S` its name
+    // starts with; an instance's own (no index past the instances made:
+    // not an array member's).
+    let mut fields: HashMap<String, String> = HashMap::new();
+    let mut top: HashMap<String, i64> = HashMap::new();
+    for k in here.keys().chain(there.keys()) {
+        let Some((b, i)) = element(k) else { continue };
+        let Some(rest) = b.strip_prefix("s__").filter(|_| !fam.array_members.contains(b)) else { continue };
+        let st = families.keys().filter(|st| rest.len() > st.len() + 1 && rest.starts_with(st.as_str()) && rest.as_bytes()[st.len()] == b'_').max_by_key(|st| st.len());
+        if let Some(st) = st {
+            fields.insert(b.to_string(), families[st].clone());
+            let t = top.entry(b.to_string()).or_default();
+            *t = (*t).max(i);
+        }
+    }
+    fields.retain(|f, r| top[f] <= count(here, r).max(count(there, r)));
+    let mut of: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (f, r) in &fields {
+        of.entry(r.as_str()).or_default().push(f.as_str());
+    }
+    for l in of.values_mut() {
+        l.sort();
+    }
+    let (lh, lt): (HashMap<&str, Vec<i64>>, HashMap<&str, Vec<i64>>) = (roots.iter().map(|r| (r.as_str(), live(here, r))).collect(), roots.iter().map(|r| (r.as_str(), live(there, r))).collect());
+    // A base (a global, an array) holding instances of a family: there's
+    // values said as here's by the family's pairing.
+    let mut refs: HashMap<String, String> = HashMap::new();
+    let mut maps: HashMap<String, HashMap<i64, i64>> = HashMap::new();
+    let said = |refs: &HashMap<String, String>, maps: &HashMap<String, HashMap<i64, i64>>, base: &str, v: &str| -> String {
+        match (refs.get(base).and_then(|r| maps.get(r)), v.parse::<i64>()) {
+            (Some(m), Ok(n)) => m.get(&n).map_or_else(|| v.to_string(), |x| x.to_string()),
+            _ => v.to_string(),
+        }
+    };
+    // The first round by what isn't a number (an integer may be an
+    // instance), the next by all, there's instances said as here's.
+    for round in 0..6 {
+        let loose = round == 0;
+        let mut next: HashMap<String, HashMap<i64, i64>> = HashMap::new();
+        for r in &roots {
+            let fl = of.get(r.as_str()).cloned().unwrap_or_default();
+            // Its fields (not its type: builds number types otherwise).
+            let record = |g: &BTreeMap<String, String>, i: i64, theirs: bool, loose: bool| -> String {
+                let mut s = String::new();
+                for f in &fl {
+                    s.push('|');
+                    if let Some(v) = g.get(&format!("{f}[{i}]")) {
+                        if loose && v.parse::<i64>().is_ok() {
+                            s.push('#');
+                        } else {
+                            s.push_str(&if theirs { said(&refs, &maps, f, v) } else { v.clone() });
+                        }
+                    }
+                }
+                s
+            };
+            let (ih, it) = (&lh[r.as_str()], &lt[r.as_str()]);
+            let a: Vec<String> = ih.iter().map(|&i| record(here, i, false, loose)).collect();
+            let b: Vec<String> = it.iter().map(|&i| record(there, i, true, loose)).collect();
+            let mut pairs = align(&a, &b);
+            // Those left between, by what isn't a number: paired with
+            // other values (a counter's after one made in one only).
+            if !loose {
+                let (ph, pt): (HashSet<usize>, HashSet<usize>) = (pairs.iter().map(|p| p.0).collect(), pairs.iter().map(|p| p.1).collect());
+                let (ra, rb): (Vec<usize>, Vec<usize>) = ((0..ih.len()).filter(|i| !ph.contains(i)).collect(), (0..it.len()).filter(|j| !pt.contains(j)).collect());
+                let la: Vec<String> = ra.iter().map(|&i| record(here, ih[i], false, true)).collect();
+                let lb: Vec<String> = rb.iter().map(|&j| record(there, it[j], true, true)).collect();
+                pairs.extend(align(&la, &lb).into_iter().map(|(x, y)| (ra[x], rb[y])));
+            }
+            next.insert((*r).clone(), pairs.into_iter().map(|(i, j)| (it[j], ih[i])).collect());
+        }
+        // Which family each base's numbers are: the one whose pairing
+        // says most of those that differ, more than half of them.
+        let mut votes: HashMap<(&str, &str), usize> = HashMap::new();
+        let mut differ: HashMap<&str, usize> = HashMap::new();
+        for (k, v) in there {
+            let base = element(k).map_or(k.as_str(), |e| e.0);
+            if machinery(base) || v.parse::<i64>().is_err() {
+                continue;
+            }
+            // Here's element: a field's under the instance's paired number.
+            let hk = match (element(k), fields.get(base)) {
+                (Some((b, j)), Some(r)) => match next.get(r).and_then(|m| m.get(&j)) {
+                    Some(i) => format!("{b}[{i}]"),
+                    None => continue,
+                },
+                _ => k.clone(),
+            };
+            let Some(u) = here.get(&hk) else { continue };
+            if u == v {
+                continue;
+            }
+            *differ.entry(base).or_default() += 1;
+            let n: i64 = v.parse().unwrap();
+            for r in &roots {
+                if next[*r].get(&n).is_some_and(|x| x.to_string() == *u) {
+                    *votes.entry((base, r.as_str())).or_default() += 1;
+                }
+            }
+        }
+        let mut nrefs: HashMap<String, String> = HashMap::new();
+        for ((b, r), k) in &votes {
+            if *k * 2 > differ[b] && nrefs.get(*b).is_none_or(|x| votes[&(*b, x.as_str())] < *k) {
+                nrefs.insert(b.to_string(), r.to_string());
+            }
+        }
+        let done = !loose && next == maps && nrefs == refs;
+        maps = next;
+        refs = nrefs;
+        if done {
+            break;
+        }
+    }
+    // There's globals as here's.
+    let mut out = BTreeMap::new();
+    let mut gone: HashSet<String> = HashSet::new();
+    for (k, v) in there {
+        let base = element(k).map_or(k.as_str(), |e| e.0);
+        let key = match (element(k), fields.get(base)) {
+            (Some((b, j)), Some(r)) if lt[r.as_str()].contains(&j) => match maps[r].get(&j) {
+                Some(i) => format!("{b}[{i}]"),
+                None => continue,
+            },
+            _ => k.clone(),
+        };
+        out.insert(key, said(&refs, &maps, base, v));
+    }
+    let mut report = Vec::new();
+    for r in &roots {
+        let m = &maps[*r];
+        let paired_here: HashSet<i64> = m.values().copied().collect();
+        let fl = of.get(r.as_str()).cloned().unwrap_or_default();
+        let show = |g: &BTreeMap<String, String>, i: i64| -> String {
+            let f: Vec<String> = fl.iter().filter_map(|f| g.get(&format!("{f}[{i}]")).map(|v| format!("{}={v}", f.strip_prefix("s__").unwrap_or(f)))).collect();
+            format!("{r}[{i}] {}", f.join(" "))
+        };
+        let only_here: Vec<String> = lh[r.as_str()].iter().filter(|i| !paired_here.contains(i)).map(|&i| show(here, i)).collect();
+        let only_there: Vec<String> = lt[r.as_str()].iter().filter(|j| !m.contains_key(j)).map(|&j| show(there, j)).collect();
+        for i in lh[r.as_str()].iter().filter(|i| !paired_here.contains(i)) {
+            for f in &fl {
+                gone.insert(format!("{f}[{i}]"));
+            }
+        }
+        let renumbered = m.iter().filter(|(j, i)| j != i).count();
+        if renumbered > 0 || !only_here.is_empty() || !only_there.is_empty() {
+            report.push(Instances { root: (*r).clone(), here: lh[r.as_str()].len(), there: lt[r.as_str()].len(), renumbered, only_here, only_there });
+        }
+    }
+    (out, gone, report)
+}
+
+pub fn compare(here: &State, there: &State, keep_machinery: bool, families: &Families) -> Comparison {
     let kept = |n: &str| keep_machinery || !machinery(n);
     let kept_object = |n: &str| keep_machinery || !machinery_object(n);
     // The numbers taken out: what's compared of an object's calls.
@@ -2151,10 +2455,12 @@ pub fn compare(here: &State, there: &State, keep_machinery: bool) -> Comparison 
     }
     world.sort();
     // There's values naming its objects as here's paired with them.
-    let theirs: BTreeMap<&String, String> = there.globals.iter().map(|(k, v)| (k, pair.get(v).cloned().unwrap_or_else(|| v.clone()))).collect();
-    let keys: std::collections::BTreeSet<&String> = here.globals.keys().chain(there.globals.keys()).filter(|k| kept(k)).collect();
+    let theirs: BTreeMap<String, String> = there.globals.iter().map(|(k, v)| (k.clone(), pair.get(v).cloned().unwrap_or_else(|| v.clone()))).collect();
+    // Struct instances paired: there's said as here's.
+    let (theirs, gone, instances) = pair_instances(&here.globals, &theirs, families);
+    let keys: std::collections::BTreeSet<&String> = here.globals.keys().chain(theirs.keys()).filter(|k| kept(k) && !gone.contains(*k)).collect();
     let globals = keys.into_iter().filter(|k| here.globals.get(*k) != theirs.get(*k)).map(|k| (k.clone(), here.globals.get(k).cloned(), theirs.get(k).cloned())).collect();
-    Comparison { only_here, only_there, other_calls, world, globals }
+    Comparison { only_here, only_there, other_calls, world, globals, instances }
 }
 
 fn count(l: &[String]) -> HashMap<&str, i64> {
@@ -2188,13 +2494,14 @@ fn state_tool(args: &Json) -> Result<Json, String> {
     let map = if args.get("renames").and_then(Json::as_bool).unwrap_or(true) { renames(&text_of(&read_arg(args, "path", "archive")?), &text_of(&with))? } else { HashMap::new() };
     let there = state(&common, &blizzard, &with, seconds)?.renamed(&map);
     let keep = args.get("machinery").and_then(Json::as_bool).unwrap_or(false);
-    let c = compare(&here, &there, keep);
+    let fams = families(&[&text_of(&read_arg(args, "path", "archive")?), &text_of(&with)]);
+    let c = compare(&here, &there, keep, &fams);
     let only_here: Vec<Json> = c.only_here.iter().filter(|n| wanted(n)).map(|n| json!(n)).collect();
     let only_there: Vec<Json> = c.only_there.iter().filter(|n| wanted(n)).map(|n| json!(n)).collect();
     let other: Vec<Json> = c.other_calls.iter().filter(|(a, b, _)| wanted(a) || wanted(b)).map(|(a, b, d)| if a == b { json!({"name": a, "diff": d}) } else { json!({"name": a, "there": b, "diff": d}) }).collect();
     let world: Vec<Json> = c.world.iter().filter(|(w, _)| wanted(w)).map(|(w, n)| json!([w, n])).collect();
     let globals: Vec<Json> = c.globals.iter().filter(|(k, _, _)| wanted(k)).map(|(k, a, b)| json!([k, a, b])).collect();
-    let same = other.is_empty() && world.is_empty() && globals.is_empty() && only_here.is_empty() && only_there.is_empty();
+    let same = other.is_empty() && world.is_empty() && globals.is_empty() && only_here.is_empty() && only_there.is_empty() && c.instances.iter().all(|x| x.only_here.is_empty() && x.only_there.is_empty());
     let mut renames: Vec<(&String, &String)> = map.iter().collect();
     renames.sort();
     let left_out = if keep { 0 } else { here.globals.keys().chain(there.globals.keys()).filter(|n| machinery(n)).count() + here.objects.keys().chain(there.objects.keys()).filter(|n| machinery_object(n)).count() };
@@ -2205,6 +2512,7 @@ fn state_tool(args: &Json) -> Result<Json, String> {
         "machinery_left_out": left_out,
         "only_here": cut(only_here),
         "only_there": cut(only_there),
+        "instances": {"note": "a family of structs: its instances live here and there, how many paired have another number there, those in one only (`R[i]` with its fields); their fields compared as paired", "total": c.instances.len(), "items": c.instances.iter().filter(|x| wanted(&x.root)).skip(offset).take(limit).map(|x| json!({"root": x.root, "here": x.here, "there": x.there, "renumbered": x.renumbered, "only_here": x.only_here.iter().take(limit).collect::<Vec<_>>(), "only_there": x.only_there.iter().take(limit).collect::<Vec<_>>()})).collect::<Vec<_>>()},
         "other_calls": cut(other),
         "world": {"note": "a call on nothing: how many more times here than there", "total": world.len(), "items": world.into_iter().skip(offset).take(limit).collect::<Vec<_>>()},
         "globals": {"note": "[name, here, there]", "total": globals.len(), "items": globals.into_iter().skip(offset).take(limit).collect::<Vec<_>>()},

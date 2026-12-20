@@ -631,7 +631,20 @@ another site.
     build's machinery (`machinery`: JassHelper's `si__`, `st__`, `sa__`,
     `f__`, `jasshelper__`, wc3-build's `wcb__`; globals, the objects
     they hold and those made of its functions, `Condition(function
-    sa__S_m)`) is left out unless asked; `renames: false` compares the
+    sa__S_m)`) is left out unless asked; struct instances are paired
+    (`pair_instances`): families from the scripts (`families`: each
+    `s__S_deallocate` and the free list `si__R_V` it reads or sets; an
+    array member's array, `s__S_f[x * k + ...]`, not an instance's own),
+    each live instance (`si__R_V[i]` -1, up to `si__R_I`) a record of its
+    fields `s__S_f[i]` (not its type: builds number types otherwise);
+    records aligned in making order (Myers' diff), first by what isn't an
+    integer, then by all with there's instances said as here's, those
+    left between paired by what isn't an integer (a counter differs after
+    one made in one only); which family a field's or global's integers are
+    is voted (the family whose pairing says more than half of those that
+    differ), in rounds till nothing changes. `instances` gives each
+    family's counts, how many paired are renumbered, those in one only;
+    globals compare there's under here's numbers. `renames: false` compares the
     names as they are.
 - **Found with it (2026-12-15), Diablo III beta, World Editor's
   `war3map.j` against wc3-build's:** the same 17,058 objects, world

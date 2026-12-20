@@ -677,16 +677,16 @@ endfunction
     let run = |s: &str| state(common.as_bytes(), b"", s.as_bytes(), 0.0).unwrap();
     let (x, y) = (run(&a), run(&b).renamed(&map));
     assert_eq!(x.globals["Lib__count"], "2");
-    let c = compare(&x, &y, false);
+    let c = compare(&x, &y, false, &Families::default());
     assert!(c.only_here.is_empty() && c.other_calls.is_empty() && c.world.is_empty() && c.globals.is_empty(), "{:?} {:?} {:?}", c.only_here, c.other_calls, c.globals);
     // The trigger, and the action it was given.
     assert_eq!(c.only_there.len(), 2, "{:?}", c.only_there);
     assert!(c.only_there.iter().any(|n| y.objects[n].iter().any(|l| l.contains("function config"))), "{:?}", c.only_there);
     // The machinery kept: its globals differ.
-    let c = compare(&x, &y, true);
+    let c = compare(&x, &y, true, &Families::default());
     assert_eq!(c.globals.iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["st__x", "wcb__y"]);
     // Without renames, the names are all that differs.
-    assert!(!compare(&x, &run(&b), false).globals.is_empty());
+    assert!(!compare(&x, &run(&b), false, &Families::default()).globals.is_empty());
 }
 
 /// Names outside strings, a string that's a name whole; any text kept.
@@ -716,4 +716,79 @@ fn functions_alike_pair_by_names_but_for_underscores() {
         assert_eq!(map.get(&format!("{n}_cond")), Some(&format!("{n}___cond")), "{map:?}");
         assert_eq!(map.get(&format!("{n}_ID")), Some(&format!("{n}___ID")), "{map:?}");
     }
+}
+
+/// Myers' pairs: what's alike in order; nothing for nothing.
+#[test]
+fn align_pairs_in_order() {
+    let none: [u8; 0] = [];
+    assert_eq!(align(&none, &none), []);
+    assert_eq!(align(&[1], &none), []);
+    assert_eq!(align(&[1, 2, 3, 4], &[1, 3, 4, 5]), [(0, 0), (2, 1), (3, 2)]);
+}
+
+/// Instances as JassHelper's builds keep them (`si__R_I`, `si__R_V` -1 a
+/// live one): one point made first there renumbers all, yet compared
+/// only it differs; a holder's field holding a point is said by the
+/// pairing, and an array member's isn't an instance's own field.
+#[test]
+fn instances_renumbered_by_one_made_more_are_a_shift() {
+    let src = |extra: bool| {
+        let mut s = String::from(
+            "globals
+    integer si__P_I = 0
+    integer si__P_F = 0
+    integer array si__P_V
+    real array s__P_x
+    integer si__H_I = 0
+    integer si__H_F = 0
+    integer array si__H_V
+    integer array s__H_p
+    string array s__H_name
+    integer array s__H_list
+endglobals
+function s__P_deallocate takes integer this returns nothing
+    set si__P_V[this] = si__P_F
+endfunction
+function s__H_deallocate takes integer this returns nothing
+    set si__H_V[this] = si__H_F
+endfunction
+function P takes real x returns integer
+    set si__P_I = si__P_I + 1
+    set si__P_V[si__P_I] = -1
+    set s__P_x[si__P_I] = x
+    return si__P_I
+endfunction
+function H takes string n, integer p returns nothing
+    set si__H_I = si__H_I + 1
+    set si__H_V[si__H_I] = -1
+    set s__H_name[si__H_I] = n
+    set s__H_p[si__H_I] = p
+    set s__H_list[si__H_I * 3 + 1] = 7
+endfunction
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+",
+        );
+        if extra {
+            s += "    call P(9.0)\n";
+        }
+        for (n, x) in [("a", "1.0"), ("b", "2.0"), ("c", "3.0")] {
+            s += &format!("    call H(\"{n}\", P({x}))\n");
+        }
+        s + "endfunction\n"
+    };
+    let (a, b) = (src(false), src(true));
+    let run = |s: &str| state(COMMON.as_bytes(), b"", s.as_bytes(), 0.0).unwrap();
+    let fam = families(&[&a, &b]);
+    assert_eq!(fam.roots.get("P").map(String::as_str), Some("P"));
+    assert!(fam.array_members.contains("s__H_list"), "{:?}", fam.array_members);
+    let c = compare(&run(&a), &run(&b), false, &fam);
+    assert!(c.globals.is_empty(), "{:?}", c.globals);
+    let p = c.instances.iter().find(|x| x.root == "P").unwrap();
+    assert_eq!((p.here, p.there, p.renumbered), (3, 4, 3));
+    assert!(p.only_here.is_empty());
+    assert_eq!(p.only_there, ["P[1] P_x=9.0"]);
+    assert!(!c.instances.iter().any(|x| x.root == "H"), "{:?}", c.instances);
 }
