@@ -2,7 +2,7 @@ use super::*;
 
 /// The state in a game with every slot empty.
 fn state(common: &[u8], blizzard: &[u8], script: &[u8], seconds: f64) -> Result<State, String> {
-    state_with(common, blizzard, script, seconds, &[])
+    state_with(common, blizzard, script, &Game { seconds, ..Default::default() })
 }
 
 const WE: &str = "
@@ -844,7 +844,7 @@ function main takes nothing returns nothing
     set udg_local = GetPlayerId(GetLocalPlayer())
 endfunction
 ";
-    let run = |seats: &[Seat]| state_with(PLAYERS.as_bytes(), b"", src.as_bytes(), 0.0, seats).unwrap();
+    let run = |seats: &[Seat]| state_with(PLAYERS.as_bytes(), b"", src.as_bytes(), &Game { seats: seats.to_vec(), ..Default::default() }).unwrap();
     let none = run(&[]);
     assert_eq!(none.globals["udg_seen"], "\"\"");
     assert_eq!(none.globals["udg_local"], "0");
@@ -852,4 +852,50 @@ endfunction
     assert!(s.problems.is_empty(), "{:?}", s.problems);
     assert_eq!(s.globals["udg_seen"], "\"Player 2;cbot;\"");
     assert_eq!(s.globals["udg_local"], "1");
+}
+
+/// Players' messages fire the chat events they match: exact or a part,
+/// the case ignored, "" any; the event's strings and player.
+#[test]
+fn chat_fires_its_events() {
+    let common = format!("{PLAYERS}
+type event extends agent
+type trigger extends agent
+type triggeraction extends handle
+type playerevent extends handle
+native CreateTrigger takes nothing returns trigger
+native TriggerAddAction takes trigger whichTrigger, code actionFunc returns triggeraction
+native TriggerRegisterPlayerChatEvent takes trigger whichTrigger, player whichPlayer, string chatMessageToDetect, boolean exactMatchOnly returns event
+constant native GetEventPlayerChatString takes nothing returns string
+constant native GetEventPlayerChatStringMatched takes nothing returns string
+constant native GetTriggerPlayer takes nothing returns player
+native I2S takes integer i returns string
+");
+    let src = "globals
+    string udg_log = \"\"
+endglobals
+function Said takes nothing returns nothing
+    set udg_log = udg_log + I2S(GetPlayerId(GetTriggerPlayer())) + \":\" + GetEventPlayerChatStringMatched() + \"=\" + GetEventPlayerChatString() + \";\"
+endfunction
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+    local trigger t = CreateTrigger()
+    call TriggerRegisterPlayerChatEvent(t, Player(0), \"-ap\", true)
+    call TriggerRegisterPlayerChatEvent(t, Player(1), \"go\", false)
+    call TriggerAddAction(t, function Said)
+    set t = CreateTrigger()
+    call TriggerRegisterPlayerChatEvent(t, Player(1), \"\", false)
+    call TriggerAddAction(t, function Said)
+endfunction
+";
+    let said = |at: f64, player: i32, text: &str| Said { at, player, text: text.into() };
+    let game = Game {
+        seconds: 5.0,
+        seats: vec![Seat::user(0), Seat::user(1)],
+        chat: vec![said(1.0, 0, "-AP"), said(1.0, 0, "-ap now"), said(2.0, 1, "let's GO"), said(9.0, 1, "late")],
+    };
+    let s = state_with(common.as_bytes(), b"", src.as_bytes(), &game).unwrap();
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!(s.globals["udg_log"], "\"0:-ap=-AP;1:go=let's GO;1:=let's GO;\"");
 }

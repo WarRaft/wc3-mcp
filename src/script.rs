@@ -53,10 +53,11 @@ pub fn tools() -> Json {
                 "project": {"type": "string", "description": "A file or folder of the project whose game's scripts are used (default: the one `path` is in)"},
                 "game": source::game_schema(),
                 "roots": source::roots_schema(),
-                "seconds": {"type": "number", "minimum": 0, "maximum": 36000, "description": "The game's time played after main (default 0: what's due at once): timers expire (their functions run, TimerStart's and TriggerRegisterTimerExpireEvent's), triggers' timer events fire (TriggerRegisterTimerEvent: elapsed time, periodic), threads that waited (TriggerSleepAction) go on, in the order of their times"},
+                "seconds": {"type": "number", "minimum": 0, "maximum": 36000, "description": "The game's time played after main (default 0: what's due at once): timers expire (their functions run, TimerStart's and TriggerRegisterTimerExpireEvent's), triggers' timer events fire (TriggerRegisterTimerEvent: elapsed time, periodic), threads that waited (TriggerSleepAction) go on, players' messages (`chat`) fire chat events, in the order of their times"},
                 "renames": {"type": "boolean", "description": "With `with`: the names `with` has for what `path` names otherwise paired (by functions whose trees are the same with the file's names taken out, jass_tree's anonymize=all) and its state said with `path`'s names (default true)"},
                 "machinery": {"type": "boolean", "description": "With `with`: a build's machinery compared too, its globals and the objects they hold (JassHelper's si__, st__, sa__, f__, jasshelper__, wc3-build's wcb__) (default false: left out)"},
                 "players": {"type": "array", "items": {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 27}, {"type": "object", "properties": {"id": {"type": "integer", "minimum": 0, "maximum": 27}, "name": {"type": "string"}, "computer": {"type": "boolean"}}, "required": ["id"]}]}, "description": "The players in the game (0 is Player 1): a number is a user named \"Player N\", or {id, name, computer}. They are PLAYING (GetPlayerSlotState), a user's or a computer's (GetPlayerController), named so (GetPlayerName); GetLocalPlayer is the first user. Every other slot is EMPTY. Default: none"},
+                "chat": {"type": "array", "items": {"type": "object", "properties": {"at": {"type": "number", "minimum": 0, "description": "Seconds after main, at most `seconds` (default 0)"}, "player": {"type": "integer", "minimum": 0, "maximum": 27, "description": "A user in `players`"}, "text": {"type": "string"}}, "required": ["player", "text"]}, "description": "What players type: each message fires the chat events it matches (TriggerRegisterPlayerChatEvent of its player: the whole message if exact, else a part of it, the case ignored; \"\" any), in the order registered, with GetTriggerPlayer, GetEventPlayerChatString (what was typed), GetEventPlayerChatStringMatched (what it matched) and GetTriggerEventId ConvertPlayerEvent(96). Messages at one time go in the order given, after what main set up for that time"},
                 "query": {"type": "string", "description": "Only objects and globals whose name has this, any case"},
                 "offset": {"type": "integer", "minimum": 0, "description": "Items to skip in each list (default 0)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Items to give at most in each list (default 50)"},
@@ -704,7 +705,7 @@ struct Timer {
 }
 
 /// An event a trigger was registered for, of those the host makes.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Registered {
     /// `TriggerRegisterUnitEvent(t, u, EVENT_UNIT_DEATH)`.
     UnitDeath(u32),
@@ -714,6 +715,8 @@ enum Registered {
     WidgetDeath(u32),
     /// `TriggerRegisterEnterRegion`, `TriggerRegisterLeaveRegion`.
     Region { region: u32, filter: Option<u32>, enter: bool },
+    /// `TriggerRegisterPlayerChatEvent(t, p, text, exact)`.
+    Chat { player: u32, text: String, exact: bool },
 }
 
 /// An event's responses (GetTriggerUnit ...): none outside one.
@@ -724,6 +727,9 @@ struct Responses {
     player: u32,
     region: u32,
     event: u32,
+    /// A chat event's: what was typed and what it matched (by
+    /// [`Virtual::said`], 1 the first).
+    said: u32,
 }
 
 /// What happens at a time.
@@ -734,6 +740,8 @@ enum Event {
     Wake(Thread),
     /// A trigger's timer event (`TriggerRegisterTimerEvent`).
     Periodic { trigger: u32, timeout: f64, periodic: bool },
+    /// A player typed a chat message.
+    Chat(Said),
 }
 
 /// A map without the game: what natives were asked.
@@ -783,6 +791,34 @@ pub struct Virtual {
     tables: HashMap<(u32, i32, i32, Slot), Value>,
     /// The players in the game ([`Seat`]); every other slot is empty.
     seats: Vec<Seat>,
+    /// Chat events' strings: what was typed, what it matched.
+    said: Vec<(String, String)>,
+}
+
+/// The game a map script is run in: `seconds` of its time after main,
+/// its players ([`Seat`]), what they type ([`Said`]).
+#[derive(Clone, Debug, Default)]
+pub struct Game {
+    pub seconds: f64,
+    pub seats: Vec<Seat>,
+    pub chat: Vec<Said>,
+}
+
+/// A chat message: `text` typed by player `player` at `at` seconds after
+/// main.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Said {
+    pub at: f64,
+    pub player: i32,
+    pub text: String,
+}
+
+/// Whether a chat event registered for `wanted` fires on `typed`: the
+/// whole message (exact) or a part of it, the case ignored, as the game;
+/// "" any message.
+fn chat_matches(typed: &str, wanted: &str, exact: bool) -> bool {
+    let (t, w) = (typed.to_lowercase(), wanted.to_lowercase());
+    if exact { t == w } else { t.contains(&w) }
 }
 
 /// A player in the game the map is run in: its number (0 is Player 1),
@@ -1055,11 +1091,11 @@ impl Virtual {
                     (w.kind == Kind::Unit && w.owner == player && self.passes(vm, filter, h, "a death event's filter"), self.converted("ConvertPlayerUnitEvent", 20))
                 }
                 Registered::WidgetDeath(x) => (x == h, self.converted("ConvertWidgetEvent", 89)),
-                Registered::Region { .. } => (false, 0),
+                Registered::Region { .. } | Registered::Chat { .. } => (false, 0),
             };
             if fires {
                 let unit = if w.kind == Kind::Unit { h } else { 0 };
-                self.fire_with(vm, t, Responses { unit, widget: h, player: if unit != 0 { w.owner } else { 0 }, region: 0, event }, "a death event");
+                self.fire_with(vm, t, Responses { unit, widget: h, player: if unit != 0 { w.owner } else { 0 }, event, ..Default::default() }, "a death event");
             }
         }
     }
@@ -1077,7 +1113,22 @@ impl Virtual {
             let is = self.in_region(region, w.x, w.y);
             if was != is && is == enter && self.passes(vm, filter, h, "a region event's filter") {
                 let event = self.converted("ConvertGameEvent", if enter { 5 } else { 6 });
-                self.fire_with(vm, t, Responses { unit: h, widget: h, player: w.owner, region, event }, "a region event");
+                self.fire_with(vm, t, Responses { unit: h, widget: h, player: w.owner, region, event, ..Default::default() }, "a region event");
+            }
+        }
+    }
+
+    /// A player typed a message: the chat events it matches fire, in the
+    /// order registered (a player who left or isn't in the game: none).
+    fn chatted(&mut self, vm: &Vm, s: &Said) {
+        let p = self.converted("Player", s.player);
+        let event = self.converted("ConvertPlayerEvent", 96);
+        for (t, reg) in self.registered.clone() {
+            let Registered::Chat { player, text, exact } = reg else { continue };
+            if player == p && chat_matches(&s.text, &text, exact) {
+                self.said.push((s.text.clone(), text));
+                let said = self.said.len() as u32;
+                self.fire_with(vm, t, Responses { player: p, event, said, ..Default::default() }, "a chat event");
             }
         }
     }
@@ -1147,6 +1198,7 @@ impl Virtual {
                     self.responses.pop();
                     self.expired.pop();
                 }
+                Event::Chat(s) => self.chatted(vm, &s),
                 Event::Periodic { trigger, timeout, periodic } => {
                     self.fire_with(vm, trigger, Responses::default(), "a trigger's timer event");
                     if periodic {
@@ -1431,6 +1483,18 @@ impl Host for Virtual {
                     self.registered.push((t, Registered::WidgetDeath(w)));
                 }
                 Value::Unset
+            }
+            "TriggerRegisterPlayerChatEvent" => {
+                if let (Some(t), Some(p)) = (h(0), h(1)) {
+                    let text = args.get(2).and_then(string).unwrap_or_default();
+                    self.registered.push((t, Registered::Chat { player: p, text, exact: matches!(args.get(3), Some(Value::Bool(true))) }));
+                }
+                Value::Unset
+            }
+            "GetEventPlayerChatString" | "GetEventPlayerChatStringMatched" => {
+                let k = self.responses.last().map_or(0, |e| e.said) as usize;
+                let (typed, matched) = k.checked_sub(1).and_then(|k| self.said.get(k)).cloned().unwrap_or_default();
+                return Ok(str_value(if name == "GetEventPlayerChatString" { &typed } else { &matched }));
             }
             "TriggerRegisterEnterRegion" | "TriggerRegisterLeaveRegion" => {
                 if let (Some(t), Some(region)) = (h(0), h(1)) {
@@ -1767,17 +1831,17 @@ pub struct State {
 }
 
 /// The program of `script` with the game's `common` and `blizzard`, run
-/// in a game of `seats` (none: every slot empty): the globals, config,
-/// main, then `seconds` of the game's time.
-pub fn state_with(common: &[u8], blizzard: &[u8], script: &[u8], seconds: f64, seats: &[Seat]) -> Result<State, String> {
+/// in `game` (no seats: every slot empty): the globals, config, main,
+/// then the game's `seconds` with its chat.
+pub fn state_with(common: &[u8], blizzard: &[u8], script: &[u8], game: &Game) -> Result<State, String> {
     let sources: Vec<(&str, &[u8])> = if blizzard.is_empty() { vec![("common.j", common), ("war3map.j", script)] } else { vec![("common.j", common), ("Blizzard.j", blizzard), ("war3map.j", script)] };
     let program = wc3_build::bytecode::strict(&sources)?;
-    Ok(run_program(program, seconds, seats))
+    Ok(run_program(program, game))
 }
 
-fn run_program(program: Program, seconds: f64, seats: &[Seat]) -> State {
+fn run_program(program: Program, game: &Game) -> State {
     let vm = Vm::new(Rc::new(program), IEEE);
-    let mut host = Virtual { seats: seats.to_vec(), ..Default::default() };
+    let mut host = Virtual { seats: game.seats.clone(), ..Default::default() };
     let init = vm.program.init;
     host.run(&vm, init, Vec::new(), "the globals");
     for f in ["config", "main"] {
@@ -1788,7 +1852,11 @@ fn run_program(program: Program, seconds: f64, seats: &[Seat]) -> State {
             None => host.problems.push(format!("no function {f}")),
         }
     }
-    host.play(&vm, seconds);
+    // Messages after what main set up, in their order at a time.
+    for s in &game.chat {
+        host.at_time(s.at, Event::Chat(s.clone()));
+    }
+    host.play(&vm, game.seconds);
     // The globals' values.
     let mut values: Vec<(String, Value)> = Vec::new();
     for (g, d) in vm.program.globals.iter().enumerate() {
@@ -2538,11 +2606,34 @@ fn seats(args: &Json) -> Result<Vec<Seat>, String> {
     Ok(out)
 }
 
+/// The tool's `chat`: `{at, player, text}`, by a user in the game, within
+/// `seconds`.
+fn chat(args: &Json, seats: &[Seat], seconds: f64) -> Result<Vec<Said>, String> {
+    let Some(l) = args.get("chat") else { return Ok(Vec::new()) };
+    let l = l.as_array().ok_or("`chat` is a list")?;
+    let mut out = Vec::new();
+    for m in l {
+        let o = m.as_object().ok_or("a chat message is {at, player, text}")?;
+        let at = o.get("at").and_then(Json::as_f64).unwrap_or(0.0);
+        let player = o.get("player").and_then(Json::as_i64).ok_or("a chat message's `player` is a number from 0")? as i32;
+        let text = o.get("text").and_then(Json::as_str).ok_or("a chat message's `text` is a string")?.to_string();
+        if !(0.0..=seconds).contains(&at) {
+            return Err(format!("chat {text:?} at {at} s: from 0 to `seconds` ({seconds})"));
+        }
+        if !seats.iter().any(|s| s.id == player && !s.computer) {
+            return Err(format!("chat {text:?}: player {player} isn't a user in `players`"));
+        }
+        out.push(Said { at, player, text });
+    }
+    Ok(out)
+}
+
 fn state_tool(args: &Json) -> Result<Json, String> {
     let (common, blizzard) = game_scripts(args)?;
     let seconds = args.get("seconds").and_then(Json::as_f64).unwrap_or(0.0);
     let seats = seats(args)?;
-    let here = state_with(&common, &blizzard, &read_arg(args, "path", "archive")?, seconds, &seats)?;
+    let game = Game { seconds, chat: chat(args, &seats, seconds)?, seats };
+    let here = state_with(&common, &blizzard, &read_arg(args, "path", "archive")?, &game)?;
     let query = args.get("query").and_then(Json::as_str).map(str::to_lowercase);
     let wanted = |n: &str| query.as_ref().is_none_or(|q| n.to_lowercase().contains(q));
     let (offset, limit) = page(args, 50);
@@ -2560,7 +2651,7 @@ fn state_tool(args: &Json) -> Result<Json, String> {
     let with = read_arg(args, "with", "with_archive")?;
     // There's names as here's, where it calls the same otherwise.
     let map = if args.get("renames").and_then(Json::as_bool).unwrap_or(true) { renames(&text_of(&read_arg(args, "path", "archive")?), &text_of(&with))? } else { HashMap::new() };
-    let there = state_with(&common, &blizzard, &with, seconds, &seats)?.renamed(&map);
+    let there = state_with(&common, &blizzard, &with, &game)?.renamed(&map);
     let keep = args.get("machinery").and_then(Json::as_bool).unwrap_or(false);
     let fams = families(&[&text_of(&read_arg(args, "path", "archive")?), &text_of(&with)]);
     let c = compare(&here, &there, keep, &fams);

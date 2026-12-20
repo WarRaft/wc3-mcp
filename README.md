@@ -617,7 +617,16 @@ another site.
     a user's or a computer's (`GetPlayerController`), named so
     (`GetPlayerName`); `GetLocalPlayer` is the first user (player 0 with
     none). Every other slot is `EMPTY`, a user's. None by default.
-  - **Not modelled:** the other events of the game (a player types, a
+  - **Chat** (`chat`, [`Said`]: `{at, player, text}`, a user in
+    `players`, `at` within `seconds`): queued after main (after what main
+    set up for that time, in the order given); each message fires its
+    player's `TriggerRegisterPlayerChatEvent`s it matches (exact: the
+    whole message, else a part; the case ignored; `""` any), in the order
+    registered, with `GetTriggerPlayer`, `GetEventPlayerChatString` (what
+    was typed), `GetEventPlayerChatStringMatched` (what it matched) and
+    `GetTriggerEventId` `ConvertPlayerEvent(96)`; `""` outside one. The
+    case ignored is the community's word, not checked in Game.dll yet.
+  - **Not modelled:** the other events of the game (a player leaves, a
     unit is attacked, casts, picks an item), orders, abilities.
   - **`with`, compared** (`compare`): first the names `with` has for
     what `path` names otherwise (`renames`: two builds' private names,
