@@ -21,7 +21,7 @@ fn project(dir: &Path) -> PathBuf {
     write(&dir.join("game/Scripts/common.j"), "type unit extends handle\nnative KillUnit takes unit u returns nothing\n");
     write(&dir.join("proj/wc3.bni"), &format!("[project]\ngame={}\n[code]\nsources=.\n", dir.join("game").display()));
     write(&dir.join("proj/a.j"), "function Helper takes integer n returns nothing\nendfunction\n");
-    write(&dir.join("proj/b.j"), "function F\n    Helper(1, 2)\n    Missing()\n    KillUnit(null)\n    local integer unused\nendfunction\n");
+    write(&dir.join("proj/b.j"), "function F takes integer x\n    Helper(1, 2)\n    Missing()\n    KillUnit(null)\n    local integer unused\nendfunction\n");
     dir.join("proj")
 }
 
@@ -41,7 +41,7 @@ fn problems_between_files() {
     assert_eq!(
         got,
         [
-            // F: nothing calls it.
+            // F (of a parameter: one of none may be ExecuteFunc's): nothing calls it.
             ("b.j".into(), 1, "unused-function".into(), "warning".into()),
             ("b.j".into(), 2, "argument-count".into(), "error".into()),
             ("b.j".into(), 3, "unknown-name".into(), "error".into()),
