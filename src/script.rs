@@ -56,6 +56,7 @@ pub fn tools() -> Json {
                 "seconds": {"type": "number", "minimum": 0, "maximum": 36000, "description": "The game's time played after main (default 0: what's due at once): timers expire (their functions run, TimerStart's and TriggerRegisterTimerExpireEvent's), triggers' timer events fire (TriggerRegisterTimerEvent: elapsed time, periodic), threads that waited (TriggerSleepAction) go on, in the order of their times"},
                 "renames": {"type": "boolean", "description": "With `with`: the names `with` has for what `path` names otherwise paired (by functions whose trees are the same with the file's names taken out, jass_tree's anonymize=all) and its state said with `path`'s names (default true)"},
                 "machinery": {"type": "boolean", "description": "With `with`: a build's machinery compared too, its globals and the objects they hold (JassHelper's si__, st__, sa__, f__, jasshelper__, wc3-build's wcb__) (default false: left out)"},
+                "players": {"type": "array", "items": {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 27}, {"type": "object", "properties": {"id": {"type": "integer", "minimum": 0, "maximum": 27}, "name": {"type": "string"}, "computer": {"type": "boolean"}}, "required": ["id"]}]}, "description": "The players in the game (0 is Player 1): a number is a user named \"Player N\", or {id, name, computer}. They are PLAYING (GetPlayerSlotState), a user's or a computer's (GetPlayerController), named so (GetPlayerName); GetLocalPlayer is the first user. Every other slot is EMPTY. Default: none"},
                 "query": {"type": "string", "description": "Only objects and globals whose name has this, any case"},
                 "offset": {"type": "integer", "minimum": 0, "description": "Items to skip in each list (default 0)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Items to give at most in each list (default 50)"},
@@ -780,6 +781,24 @@ pub struct Virtual {
     /// game keeps an integer, a real, a boolean, a string and a handle
     /// under one key apart: `LoadInteger` after `SaveReal` gives 0).
     tables: HashMap<(u32, i32, i32, Slot), Value>,
+    /// The players in the game ([`Seat`]); every other slot is empty.
+    seats: Vec<Seat>,
+}
+
+/// A player in the game the map is run in: its number (0 is Player 1),
+/// its name, whether a computer plays it (else a user).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seat {
+    pub id: i32,
+    pub name: String,
+    pub computer: bool,
+}
+
+impl Seat {
+    /// A user playing `id`, named as the game names a player without one.
+    pub fn user(id: i32) -> Seat {
+        Seat { id, name: format!("Player {}", id + 1), computer: false }
+    }
 }
 
 /// A hashtable's kinds of value.
@@ -884,6 +903,11 @@ impl Virtual {
 
     fn members(&self, h: Option<&u32>) -> Vec<u32> {
         h.map(|h| self.objects[*h as usize - 1].members.clone()).unwrap_or_default()
+    }
+
+    fn seat(&self, h: Option<&u32>) -> Option<&Seat> {
+        let id = self.number(h)?;
+        self.seats.iter().find(|s| s.id == id)
     }
 
     fn number(&self, h: Option<&u32>) -> Option<i32> {
@@ -1188,9 +1212,10 @@ impl Host for Virtual {
         if let Some(v) = Self::worked_out(&name, &args) {
             return Ok(v);
         }
-        // The local player: player 0.
+        // The local player: the first user in the game, else player 0.
         if name == "GetLocalPlayer" {
-            (name, args) = ("Player".into(), vec![Value::Int(0)]);
+            let id = self.seats.iter().find(|s| !s.computer).map_or(0, |s| s.id);
+            (name, args) = ("Player".into(), vec![Value::Int(id)]);
         }
         let call = Call { native: name.clone(), args: args.iter().map(|a| arg(vm, a)).collect() };
         let what = || render(&call, &[]);
@@ -1652,6 +1677,17 @@ impl Host for Virtual {
             }
             "GetUnitX" | "GetDestructableX" | "GetItemX" | "GetWidgetX" => return Ok(real_value(w(self, 0).map_or(0.0, |w| w.x))),
             "GetUnitY" | "GetDestructableY" | "GetItemY" | "GetWidgetY" => return Ok(real_value(w(self, 0).map_or(0.0, |w| w.y))),
+            // The players in the game: playing, a user or a computer, their
+            // names; every other slot empty, a user's.
+            "GetPlayerSlotState" => {
+                let playing = self.seat(h(0).as_ref()).is_some();
+                return Ok(Value::Handle(self.converted("ConvertPlayerSlotState", playing as i32)));
+            }
+            "GetPlayerController" => {
+                let computer = self.seat(h(0).as_ref()).is_some_and(|s| s.computer);
+                return Ok(Value::Handle(self.converted("ConvertMapControl", computer as i32)));
+            }
+            "GetPlayerName" if self.seat(h(0).as_ref()).is_some() => return Ok(str_value(&self.seat(h(0).as_ref()).unwrap().name)),
             "GetUnitFacing" => return Ok(real_value(w(self, 0).map_or(0.0, |w| w.facing))),
             "GetUnitTypeId" | "GetDestructableTypeId" | "GetItemTypeId" => return Ok(Value::Int(w(self, 0).map_or(0, |w| w.ty))),
             "GetOwningPlayer" => return Ok(Value::Handle(w(self, 0).map_or(0, |w| w.owner))),
@@ -1730,17 +1766,18 @@ pub struct State {
     pub pending: usize,
 }
 
-/// The program of `script` with the game's `common` and `blizzard`, run:
-/// the globals, config, main, then `seconds` of the game's time.
-pub fn state(common: &[u8], blizzard: &[u8], script: &[u8], seconds: f64) -> Result<State, String> {
+/// The program of `script` with the game's `common` and `blizzard`, run
+/// in a game of `seats` (none: every slot empty): the globals, config,
+/// main, then `seconds` of the game's time.
+pub fn state_with(common: &[u8], blizzard: &[u8], script: &[u8], seconds: f64, seats: &[Seat]) -> Result<State, String> {
     let sources: Vec<(&str, &[u8])> = if blizzard.is_empty() { vec![("common.j", common), ("war3map.j", script)] } else { vec![("common.j", common), ("Blizzard.j", blizzard), ("war3map.j", script)] };
     let program = wc3_build::bytecode::strict(&sources)?;
-    Ok(run_program(program, seconds))
+    Ok(run_program(program, seconds, seats))
 }
 
-fn run_program(program: Program, seconds: f64) -> State {
+fn run_program(program: Program, seconds: f64, seats: &[Seat]) -> State {
     let vm = Vm::new(Rc::new(program), IEEE);
-    let mut host = Virtual::default();
+    let mut host = Virtual { seats: seats.to_vec(), ..Default::default() };
     let init = vm.program.init;
     host.run(&vm, init, Vec::new(), "the globals");
     for f in ["config", "main"] {
@@ -2471,10 +2508,41 @@ fn count(l: &[String]) -> HashMap<&str, i64> {
     m
 }
 
+/// The tool's `players`: a number (a user), or `{id, name, computer}`.
+fn seats(args: &Json) -> Result<Vec<Seat>, String> {
+    let Some(l) = args.get("players") else { return Ok(Vec::new()) };
+    let l = l.as_array().ok_or("`players` is a list")?;
+    let mut out: Vec<Seat> = Vec::new();
+    for p in l {
+        let seat = match p {
+            Json::Number(n) => Seat::user(n.as_i64().ok_or("a player is a number from 0")? as i32),
+            Json::Object(o) => {
+                let id = o.get("id").and_then(Json::as_i64).ok_or("a player's `id` is a number from 0")? as i32;
+                let mut s = Seat::user(id);
+                if let Some(n) = o.get("name").and_then(Json::as_str) {
+                    s.name = n.to_string();
+                }
+                s.computer = o.get("computer").and_then(Json::as_bool).unwrap_or(false);
+                s
+            }
+            _ => return Err("a player is a number or {id, name, computer}".into()),
+        };
+        if !(0..28).contains(&seat.id) {
+            return Err(format!("player {}: a number from 0 to 27", seat.id));
+        }
+        if out.iter().any(|s| s.id == seat.id) {
+            return Err(format!("player {} given twice", seat.id));
+        }
+        out.push(seat);
+    }
+    Ok(out)
+}
+
 fn state_tool(args: &Json) -> Result<Json, String> {
     let (common, blizzard) = game_scripts(args)?;
     let seconds = args.get("seconds").and_then(Json::as_f64).unwrap_or(0.0);
-    let here = state(&common, &blizzard, &read_arg(args, "path", "archive")?, seconds)?;
+    let seats = seats(args)?;
+    let here = state_with(&common, &blizzard, &read_arg(args, "path", "archive")?, seconds, &seats)?;
     let query = args.get("query").and_then(Json::as_str).map(str::to_lowercase);
     let wanted = |n: &str| query.as_ref().is_none_or(|q| n.to_lowercase().contains(q));
     let (offset, limit) = page(args, 50);
@@ -2492,7 +2560,7 @@ fn state_tool(args: &Json) -> Result<Json, String> {
     let with = read_arg(args, "with", "with_archive")?;
     // There's names as here's, where it calls the same otherwise.
     let map = if args.get("renames").and_then(Json::as_bool).unwrap_or(true) { renames(&text_of(&read_arg(args, "path", "archive")?), &text_of(&with))? } else { HashMap::new() };
-    let there = state(&common, &blizzard, &with, seconds)?.renamed(&map);
+    let there = state_with(&common, &blizzard, &with, seconds, &seats)?.renamed(&map);
     let keep = args.get("machinery").and_then(Json::as_bool).unwrap_or(false);
     let fams = families(&[&text_of(&read_arg(args, "path", "archive")?), &text_of(&with)]);
     let c = compare(&here, &there, keep, &fams);

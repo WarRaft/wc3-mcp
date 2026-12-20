@@ -611,6 +611,12 @@ another site.
     `GetLeavingUnit`, `GetTriggerWidget`, `GetTriggerDestructable`,
     `GetTriggeringRegion`, `GetTriggerPlayer`, `GetTriggerEventId`;
     null outside an event, `GetKillingUnit` always: nothing here kills).
+  - **Players** (`players`, [`Seat`]: a number is a user named
+    `Player N`, or `{id, name, computer}`): theirs are `PLAYING`
+    (`GetPlayerSlotState`, the object `ConvertPlayerSlotState(1)` gives),
+    a user's or a computer's (`GetPlayerController`), named so
+    (`GetPlayerName`); `GetLocalPlayer` is the first user (player 0 with
+    none). Every other slot is `EMPTY`, a user's. None by default.
   - **Not modelled:** the other events of the game (a player types, a
     unit is attacked, casts, picks an item), orders, abilities.
   - **`with`, compared** (`compare`): first the names `with` has for

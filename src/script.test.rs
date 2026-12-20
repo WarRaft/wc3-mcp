@@ -1,5 +1,10 @@
 use super::*;
 
+/// The state in a game with every slot empty.
+fn state(common: &[u8], blizzard: &[u8], script: &[u8], seconds: f64) -> Result<State, String> {
+    state_with(common, blizzard, script, seconds, &[])
+}
+
 const WE: &str = "
 globals
     integer udg_n = 0
@@ -791,4 +796,60 @@ function main takes nothing returns nothing
     assert!(p.only_here.is_empty());
     assert_eq!(p.only_there, ["P[1] P_x=9.0"]);
     assert!(!c.instances.iter().any(|x| x.root == "H"), "{:?}", c.instances);
+}
+
+const PLAYERS: &str = "
+type agent extends handle
+type player extends agent
+type playerslotstate extends handle
+type mapcontrol extends handle
+constant native Player takes integer number returns player
+constant native GetLocalPlayer takes nothing returns player
+constant native GetPlayerId takes player whichPlayer returns integer
+constant native ConvertPlayerSlotState takes integer i returns playerslotstate
+constant native ConvertMapControl takes integer i returns mapcontrol
+constant native GetPlayerSlotState takes player whichPlayer returns playerslotstate
+constant native GetPlayerController takes player whichPlayer returns mapcontrol
+constant native GetPlayerName takes player whichPlayer returns string
+globals
+    constant playerslotstate PLAYER_SLOT_STATE_EMPTY = ConvertPlayerSlotState(0)
+    constant playerslotstate PLAYER_SLOT_STATE_PLAYING = ConvertPlayerSlotState(1)
+    constant mapcontrol MAP_CONTROL_USER = ConvertMapControl(0)
+    constant mapcontrol MAP_CONTROL_COMPUTER = ConvertMapControl(1)
+endglobals
+";
+
+/// The players given play: their slots, controllers and names; the local
+/// player the first user; the rest empty.
+#[test]
+fn players_in_the_game() {
+    let src = "globals
+    string udg_seen = \"\"
+    integer udg_local = -1
+endglobals
+function config takes nothing returns nothing
+endfunction
+function main takes nothing returns nothing
+    local integer i = 0
+    loop
+        exitwhen i > 3
+        if GetPlayerSlotState(Player(i)) == PLAYER_SLOT_STATE_PLAYING then
+            if GetPlayerController(Player(i)) == MAP_CONTROL_COMPUTER then
+                set udg_seen = udg_seen + \"c\"
+            endif
+            set udg_seen = udg_seen + GetPlayerName(Player(i)) + \";\"
+        endif
+        set i = i + 1
+    endloop
+    set udg_local = GetPlayerId(GetLocalPlayer())
+endfunction
+";
+    let run = |seats: &[Seat]| state_with(PLAYERS.as_bytes(), b"", src.as_bytes(), 0.0, seats).unwrap();
+    let none = run(&[]);
+    assert_eq!(none.globals["udg_seen"], "\"\"");
+    assert_eq!(none.globals["udg_local"], "0");
+    let s = run(&[Seat { id: 3, name: "bot".into(), computer: true }, Seat::user(1)]);
+    assert!(s.problems.is_empty(), "{:?}", s.problems);
+    assert_eq!(s.globals["udg_seen"], "\"Player 2;cbot;\"");
+    assert_eq!(s.globals["udg_local"], "1");
 }
