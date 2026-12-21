@@ -134,7 +134,7 @@ fn write(img: &RgbaImage, path: &str, quality: u8) -> Result<usize, String> {
 }
 
 /// A picture to look at: no bigger than 512 on a side.
-fn shown(img: &RgbaImage) -> Value {
+pub(crate) fn shown(img: &RgbaImage) -> Value {
     let side = img.width().max(img.height());
     let img = if side > 512 { imageops::resize(img, (img.width() * 512 / side).max(1), (img.height() * 512 / side).max(1), imageops::FilterType::Triangle) } else { img.clone() };
     let png = wc3_editor::png::encode(img.width(), img.height(), img.as_raw());

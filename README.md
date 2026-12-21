@@ -37,7 +37,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` (over the crate jass-state) |
-  | `warraft.rs` | `warraft_upload`, `asset_add` |
+  | `warraft.rs` | `warraft_upload`, `warraft_previews`, `asset_add` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp` of cargo's build
@@ -519,6 +519,16 @@ declare-before-call:
   can ask for either.
 
 ## Reference: WarRaft
+
+`warraft_previews`: models' previews made for warraft.org: a post's
+(`post`, right after `create_post`: its writer needs no right) or the
+site's queue's (the right `previews`), `GET /api/previews/claim`; a
+user's model downloaded with its textures (`model`, `textures`), the
+game's read through `project`'s game; drawn by the extension (the
+bridge's `preview`, wc3-rs extension/previews.js); the still uploaded as
+pixels, the animation as a WebP, `PUT /api/previews/<key>`; one that
+can't be drawn said so (`{failed}`), the bridge not answering stops it.
+Gives each made with its still shown.
 
 `warraft_upload`: models and textures on disk (`paths`: files, folders)
 uploaded to warraft.org's asset store as the user (`POST /api/files`, `X-As: asset`), as the VS

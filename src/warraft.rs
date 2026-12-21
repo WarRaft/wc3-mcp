@@ -16,6 +16,13 @@
 //! every project). `wc3 asset-add`, `wc3 assets` and what builds a map
 //! (`wc3 build`, `wc3 test`, `project_build`, `test_map`) come here too.
 //!
+//! Previews ([`previews`]): the site's models without one (`GET
+//! /api/previews/claim`, the right `previews`) drawn by the VS Code
+//! extension (its bridge's `preview`, previews.js: as its command "Make
+//! model previews" draws them), a user's downloaded first with its
+//! textures, the game's read through a project's game; the still and the
+//! animation uploaded and kept on the model (`PUT /api/previews/<key>`).
+//!
 //! Signing in is the site's OAuth, the MCP spec's way (website-rs
 //! README "Assistants (OAuth)"): registered once as a client with a
 //! loopback address, the user's browser sent to `/oauth/authorize`, the
@@ -40,7 +47,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "warraft_upload",
-            "description": "Uploads models and textures on disk (or folders of them) to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with its portrait beside it (X_Portrait) and every file they name (found through their project's layers, in no project `game`'s, else beside them); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). The site then takes the models apart: `elements` (each model with its portrait, icon BTN…, textures), `missing` (textures found nowhere, `maybe` the user's own uploaded before under that name: ask the user, then call again with `fill`), `unused`. Nothing is posted: the post is then made with the site's own MCP (warraft-me create_post: title, and `post` as its text, with words about it after, <author>, a retexture's <replaces>post</replaces>). Several models in one post are variants of one thing: for models with nothing in common call this once a model and post each. The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
+            "description": "Uploads models and textures on disk (or folders of them) to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with its portrait beside it (X_Portrait) and every file they name (found through their project's layers, in no project `game`'s, else beside them); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). The site then takes the models apart: `elements` (each model with its portrait, icon BTN…, textures), `missing` (textures found nowhere, `maybe` the user's own uploaded before under that name: ask the user, then call again with `fill`), `unused`. Nothing is posted: the post is then made with the site's own MCP (warraft-me create_post: title, and `post` as its text, with words about it after, <author>, a retexture's <replaces>post</replaces>). Several models in one post are variants of one thing: for models with nothing in common call this once a model and post each. Once posted, warraft_previews with the post draws its models' previews. The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
             "inputSchema": {"type": "object", "properties": {
                 "paths": {"type": "array", "items": {"type": "string"}, "description": "Models (.mdx .mdl), textures (.blp .tga .dds) and folders of them on disk"},
                 "fill": {"type": "object", "additionalProperties": {"type": "string"}, "description": "What's missing chosen: a missing's name → a texture's key (its `maybe`)"},
@@ -48,6 +55,16 @@ pub fn tools() -> Value {
                 "game": {"type": "string", "description": "The game's folder, for models in no project (no wc3.bni above it)"},
                 "site": {"type": "string", "description": "The site (default https://warraft.org; another for trying one locally)"},
             }, "required": ["paths"]},
+        },
+        {
+            "name": "warraft_previews",
+            "description": "Makes previews of WarRaft's models (warraft.org) that have none, as VS Code's \"Make model previews\": a post's (`post`: right after publishing models, warraft_upload then create_post, call this with the new post; its writer needs no right) or the site's queue's (the right previews, given to this connection when the user allows it), up to `n`, each drawn by the WC3 extension in VS Code (out of sight: a panel \"WC3: previews\" beside), a user's model downloaded with its textures, the game's read through `project`'s game; its still (256 px) and its Stand round (an animated WebP) uploaded and shown with every post of the model. One that can't be drawn is said so to the site (not handed out again). Gives each one made (its post, its still shown) or why not. Needs VS Code open with the WC3 extension. Only when the user asked for it.",
+            "inputSchema": {"type": "object", "properties": {
+                "post": {"type": "string", "description": "A post's id or address: its models only (one just made)"},
+                "n": {"type": "integer", "description": "How many at most (1 to 8, default 4; a post's: 8)"},
+                "project": {"type": "string", "description": "A project (its folder or wc3.bni) whose game draws the game's models; without one they're left for another time"},
+                "site": {"type": "string", "description": "The site (default https://warraft.org; another for trying one locally)"},
+            }},
         },
         {
             "name": "asset_add",
@@ -64,6 +81,7 @@ pub fn tools() -> Value {
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "warraft_upload" => upload(args),
+        "warraft_previews" => previews(args),
         "asset_add" => {
             let said = |k: &str| args.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty());
             match (said("project"), said("post")) {
@@ -210,6 +228,140 @@ fn upload(args: &Value) -> Result<Value, String> {
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     out
+}
+
+/// `warraft_previews` (see the module's header).
+fn previews(args: &Value) -> Result<Value, String> {
+    let site = args.get("site").and_then(Value::as_str).unwrap_or(SITE).trim_end_matches('/').to_string();
+    let post = args.get("post").and_then(Value::as_str).map(|p| p.trim().trim_end_matches('/').rsplit('/').next().unwrap_or(p).split('?').next().unwrap_or(p).to_string());
+    if post.as_deref().is_some_and(|p| p.len() != 24 || !p.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return Err("post: its id (24 hex digits) or address".into());
+    }
+    let n = args.get("n").and_then(Value::as_u64).unwrap_or(if post.is_some() { 8 } else { 4 }).clamp(1, 8);
+    let only = post.as_deref().map_or(String::new(), |p| format!("&post={p}"));
+    let project = match args.get("project").and_then(Value::as_str) {
+        Some(p) => {
+            let p = std::path::absolute(p).map_err(|e| format!("{p}: {e}"))?;
+            let root = if p.is_dir() { p } else { p.parent().map(Path::to_path_buf).unwrap_or(p) };
+            if !root.join(wc3_server::project::MANIFEST).is_file() {
+                return Err(format!("{}: no wc3.bni there", root.display()));
+            }
+            Some(root)
+        }
+        None => None,
+    };
+    let mut token = token(&site)?;
+    let claim = |token: &str| ureq::get(&format!("{site}/api/previews/claim?n={n}{only}")).set("Authorization", &format!("Bearer {token}")).call();
+    let got: Value = match claim(&token) {
+        Ok(r) => r.into_json().map_err(|e| e.to_string())?,
+        Err(ureq::Error::Status(401, _)) => {
+            forget(&site);
+            token = token_new(&site)?;
+            claim(&token).map_err(refused)?.into_json().map_err(|e| e.to_string())?
+        }
+        Err(ureq::Error::Status(403, _)) => return Err(if post.is_some() { "the site: not a writer of that post, and no right \"previews\"".into() } else { "the site: no right \"previews\" for this connection (the user gives it on their page there, then allows it here again: warraft.json's token forgotten)".into() }),
+        Err(ureq::Error::Status(404, _)) => return Err("the site: no such post".into()),
+        Err(e) => return Err(refused(e)),
+    };
+    let tmp = std::env::temp_dir().join(format!("wc3-previews-{}", std::process::id()));
+    let mut made = Vec::new();
+    let mut content = Vec::new();
+    for m in got["models"].as_array().into_iter().flatten() {
+        let key = m["key"].as_str().unwrap_or_default();
+        let name = m["gamepath"].as_str().or(m["name"].as_str()).unwrap_or(key).to_string();
+        let post = format!("{site}/post/{}", m["post"].as_str().unwrap_or_default());
+        let dir = tmp.join(key);
+        let one = preview_one(&site, &token, m, &dir, project.as_deref());
+        let _ = std::fs::remove_dir_all(&dir);
+        match one {
+            Ok((still, picture)) => {
+                if let Some(p) = picture.filter(|_| content.len() < 8) {
+                    content.push(p);
+                }
+                made.push(json!({ "model": name, "post": post, "still": still }));
+            }
+            Err(Skip::Later(why)) => made.push(json!({ "model": name, "post": post, "left": why })),
+            Err(Skip::Failed(why)) => {
+                let _ = ureq::put(&format!("{site}/api/previews/{key}")).set("Authorization", &format!("Bearer {token}")).send_json(json!({ "failed": why }));
+                made.push(json!({ "model": name, "post": post, "failed": why }));
+            }
+            Err(Skip::Stop(why)) => {
+                let _ = std::fs::remove_dir_all(&tmp);
+                return Err(why);
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+    let text = json!({ "models": made, "left_on_the_site": got["left"] }).to_string();
+    Ok(json!({ "mcp_content": std::iter::once(json!({ "type": "text", "text": text })).chain(content).collect::<Vec<_>>() }))
+}
+
+/// Why a model's preview isn't made: drawn and not (the site told), not
+/// now (left to another, its claim runs out), or nothing more can be.
+enum Skip {
+    Failed(String),
+    Later(String),
+    Stop(String),
+}
+
+/// One model's preview made and kept: its still's address and picture.
+fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&Path>) -> Result<(String, Option<Value>), Skip> {
+    let key = m["key"].as_str().unwrap_or_default();
+    std::fs::create_dir_all(dir).map_err(|e| Skip::Stop(format!("{}: {e}", dir.display())))?;
+    let mut request = json!({ "op": "preview", "out": dir, "name": key });
+    if let Some(gamepath) = m["gamepath"].as_str() {
+        let Some(root) = project else { return Err(Skip::Later("the game's: no project given to draw it with".into())) };
+        request["project"] = json!(root);
+        request["gamepath"] = json!(gamepath);
+    } else {
+        let get = |url: &str| -> Result<Vec<u8>, Skip> {
+            let r = ureq::get(&format!("{site}{url}")).call().map_err(|e| Skip::Later(format!("{url}: {}", refused(e))))?;
+            let mut b = Vec::new();
+            r.into_reader().read_to_end(&mut b).map_err(|e| Skip::Later(format!("{url}: {e}")))?;
+            Ok(b)
+        };
+        let file = dir.join(format!("{key}.mdx"));
+        std::fs::write(&file, get(m["model"].as_str().unwrap_or_default())?).map_err(|e| Skip::Stop(e.to_string()))?;
+        for t in m["textures"].as_array().into_iter().flatten().filter(|t| t["game"] != true) {
+            // A name is the site's word: never a path out of the folder.
+            let parts: Vec<&str> = t["path"].as_str().unwrap_or_default().split(['\\', '/']).filter(|p| !p.is_empty() && *p != ".." && *p != "." && !p.contains(':')).collect();
+            if parts.is_empty() {
+                continue;
+            }
+            let to = parts.iter().fold(dir.to_path_buf(), |at, p| at.join(p));
+            if let Some(up) = to.parent() {
+                let _ = std::fs::create_dir_all(up);
+            }
+            std::fs::write(&to, get(&format!("/api/assets/{}", t["key"].as_str().unwrap_or_default()))?).map_err(|e| Skip::Stop(e.to_string()))?;
+        }
+        request["path"] = json!(file);
+    }
+    let drawn = crate::image::bridge(&request).map_err(|e| if e.starts_with("the WC3 extension") { Skip::Stop(e) } else { Skip::Failed(e) })?;
+    let still = PathBuf::from(drawn["still"].as_str().ok_or_else(|| Skip::Failed("no still drawn".into()))?);
+    let base = m["gamepath"].as_str().or(m["name"].as_str()).unwrap_or(key).rsplit(['\\', '/']).next().unwrap_or(key).rsplit_once('.').map_or(key, |(b, _)| b).to_string();
+    let send = |file: &Path, name: &str, pixels: bool| -> Result<Value, Skip> {
+        let bytes = std::fs::read(file).map_err(|e| Skip::Stop(format!("{}: {e}", file.display())))?;
+        let mut r = ureq::post(&format!("{site}/api/files")).set("Authorization", &format!("Bearer {token}")).set("X-Name", &percent(name));
+        if pixels {
+            r = r.set("X-As", "pixels");
+        }
+        r.send_bytes(&bytes).map_err(|e| Skip::Later(format!("{name}: {}", refused(e))))?.into_json().map_err(|e| Skip::Later(e.to_string()))
+    };
+    let s = send(&still, &format!("{base} preview.webp"), true)?;
+    let a = match drawn["animation"].as_str() {
+        Some(f) => Some(send(Path::new(f), &format!("{base}.webp"), false)?),
+        None => None,
+    };
+    ureq::put(&format!("{site}/api/previews/{key}"))
+        .set("Authorization", &format!("Bearer {token}"))
+        .send_json(json!({ "still": s["id"], "animation": a.as_ref().map(|a| a["id"].clone()) }))
+        .map_err(|e| Skip::Later(format!("kept: {}", refused(e))))?;
+    let picture = std::fs::read(&still).ok().and_then(|b| {
+        let t = wc3_server::texture::decode(&b);
+        let m = t.mips.first().filter(|m| t.error.is_empty() && !m.rgba.is_empty())?;
+        blp::image::RgbaImage::from_raw(m.width, m.height, m.rgba.clone()).map(|img| crate::image::shown(&img))
+    });
+    Ok((format!("{site}{}", s["url"].as_str().unwrap_or_default()), picture))
 }
 
 fn is_model(item: &Value) -> bool {
