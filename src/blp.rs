@@ -26,14 +26,14 @@ pub fn tools() -> Value {
         },
         {
             "name": "blp_write",
-            "description": "Writes a picture as a BLP1 JPEG (what the game's and World Editor's textures are): from a PNG, JPEG, GIF, TGA, BLP or DDS on disk. Alpha kept when the picture has any (8 bits), none otherwise; a side not a power of two scaled up to one; its mips made down to 1 pixel, or `mips`: 1 the base alone (a texture with some of its mips but not all the game draws black: refused).",
+            "description": "Writes a picture as a BLP1 JPEG (what the game's and World Editor's textures are): from a PNG, JPEG, GIF, TGA, BLP or DDS on disk. Alpha kept when the picture has any (8 bits), none otherwise; a side not a power of two scaled up to one, then the picture made smaller till its longest side is `side` (512 unless said: 1.26a draws no more of a BLP, a bigger one only takes room). Every mip made: the game draws a texture without some of them black, at once or from afar and at a low texture quality.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "from": {"type": "string", "description": "The picture on disk"},
                     "path": {"type": "string", "description": "The .blp to write"},
                     "quality": {"type": "integer", "minimum": 1, "maximum": 100, "description": "The JPEG's quality (default 85, World Editor's)"},
-                    "mips": {"type": "integer", "minimum": 1, "maximum": 16, "description": "1: the base mip alone; left out: all of them (some but not all: refused, the game draws such a texture black)"},
+                    "side": {"type": "integer", "minimum": 0, "maximum": 32768, "description": "The longest side, by what it's for (default 512): 64 an icon, 128 one for 2K and 4K screens, 256 a unit, building or doodad, 512 ground, interface or a big model; 0: any, as the picture is"},
                 },
                 "required": ["from", "path"],
             },
@@ -110,12 +110,15 @@ fn write(args: &Value) -> Result<Value, String> {
         }
     };
     let quality = args.get("quality").and_then(Value::as_u64).unwrap_or(85).clamp(1, 100) as u8;
-    let mips = wc3_server::texture::mip_options(args.get("mips").and_then(Value::as_u64).unwrap_or(0).min(255) as u8, w, h).map_err(|e| format!("{path}: {e}"))?;
-    let image = blp::AnyImage::from_rgba(rgba, w, h).map_err(|e| format!("{e:?}"))?;
-    let out = image.encode(&blp::EncodeOptions::Blp { quality, mip_options: mips, raw: None }).map_err(|e| format!("{path}: {e:?}"))?;
+    let side = args.get("side").and_then(Value::as_u64).map_or(wc3_server::texture::GAME_SIDE, |v| v.min(32768) as u32);
+    let (tw, th) = wc3_server::texture::blp_size(w, h, side);
+    let picture = blp::image::RgbaImage::from_raw(w, h, rgba).ok_or("a picture of another size than it says")?;
+    let picture = if (tw, th) == (w, h) { picture } else { blp::image::imageops::resize(&picture, tw, th, blp::image::imageops::FilterType::Lanczos3) };
+    let image = blp::AnyImage::from_rgba(picture.into_raw(), tw, th).map_err(|e| format!("{e:?}"))?;
+    let out = image.encode(&blp::EncodeOptions::Blp { quality, mip_options: None, raw: None }).map_err(|e| format!("{path}: {e:?}"))?;
     let back = wc3_server::texture::decode(&out);
     std::fs::write(path, &out).map_err(|e| format!("{path}: {e}"))?;
-    Ok(json!({"path": path, "size": out.len(), "width": back.width, "height": back.height, "alpha_bits": back.alpha_bits, "mips": back.mips.len()}))
+    Ok(json!({"path": path, "from": [w, h], "size": out.len(), "width": back.width, "height": back.height, "alpha_bits": back.alpha_bits, "mips": back.mips.len()}))
 }
 
 #[cfg(test)]

@@ -346,7 +346,11 @@ fn change(
     let archive = string(args, "archive")?;
     let mut writer = MpqArchiveWriter::open(archive).map_err(|e| format!("{archive}: {e}"))?;
     change(&mut writer)?;
-    writer.finish().map_err(|e| format!("{archive}: {e}"))
+    writer.finish().map_err(|e| format!("{archive}: {e}"))?;
+    // What was replaced or removed gives its room back (an archive that
+    // can't be compacted stays as it was written).
+    let _ = storm_rs::archive::compact::compact_archive(archive);
+    Ok(())
 }
 
 fn add(args: &Value) -> Result<Value, String> {

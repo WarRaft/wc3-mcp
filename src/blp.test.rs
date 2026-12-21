@@ -16,9 +16,9 @@ fn a_picture_written_as_blp_and_shown() {
     assert!(text.contains("BLP1") && text.contains("8x4") && text.contains("Shown: mip 0, 8x4"), "{text}");
     let r = call("blp_image", &json!({"path": path, "mip": 2})).unwrap().unwrap();
     assert!(r["mcp_content"][0]["text"].as_str().unwrap().contains("Shown: mip 2, 2x1"), "{r}");
-    // One mip asked; a BLP from a BLP.
-    let r = call("blp_write", &json!({"from": path, "path": dir.join("b.blp"), "mips": 1})).unwrap().unwrap();
-    assert_eq!(r["mips"], 1, "{r}");
+    // A longest side asked; a BLP from a BLP.
+    let r = call("blp_write", &json!({"from": path, "path": dir.join("b.blp"), "side": 4})).unwrap().unwrap();
+    assert_eq!((&r["from"], &r["width"], &r["height"], &r["mips"]), (&json!([8, 4]), &json!(4), &json!(2), &json!(3)), "{r}");
     assert!(call("blp_write", &json!({"from": dir.join("none.png"), "path": dir.join("c.blp")})).unwrap().unwrap_err().contains("none.png"));
     let _ = std::fs::remove_dir_all(&dir);
 }
