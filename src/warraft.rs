@@ -157,6 +157,14 @@ fn project(at: &Path) -> Result<wc3_server::project::Project, String> {
 /// The most a file of the store's may be.
 const FILE_MAX: u64 = 256 << 20;
 
+/// The store's files `names` downloaded: a map's the game is opening
+/// (wc3-run's `game::assets::fetch_by`); what fails is said.
+pub fn fetch_names(names: Vec<String>) {
+    if let Err(e) = download(&site(), &names) {
+        eprintln!("the map's assets not downloaded: {e}");
+    }
+}
+
 fn download(site: &str, names: &[String]) -> Result<usize, String> {
     let kept = wc3_build::assets::Kept::user();
     for n in names {
