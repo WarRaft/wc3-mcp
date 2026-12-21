@@ -151,10 +151,17 @@ fn tree_tool(args: &Json) -> Result<Json, String> {
             "diff": diff,
         }));
     }
+    Ok(compare_functions(&here, &there, &wanted, offset, limit))
+}
+
+/// Two scripts' functions compared: the same (name and tree), changed
+/// (the name, another tree), moved (the tree under another name), only in
+/// one; each list paged.
+pub(crate) fn compare_functions(here: &[Function], there: &[Function], wanted: &dyn Fn(&str) -> bool, offset: usize, limit: usize) -> Json {
     let theirs: HashMap<&str, &Function> = there.iter().map(|f| (f.name.as_str(), f)).collect();
     let mine: HashMap<&str, &Function> = here.iter().map(|f| (f.name.as_str(), f)).collect();
     let (mut same, mut changed, mut only_here) = (Vec::new(), Vec::new(), Vec::new());
-    for f in &here {
+    for f in here {
         match theirs.get(f.name.as_str()) {
             Some(t) if t.hash == f.hash => same.push(f.name.as_str()),
             Some(_) => changed.push(f.name.as_str()),
@@ -182,7 +189,7 @@ fn tree_tool(args: &Json) -> Result<Json, String> {
     };
     let mut came = came;
     came.sort_by_key(|n| there.iter().position(|f| f.name == *n));
-    Ok(json!({
+    json!({
         "here": here.len(),
         "there": there.len(),
         "same": same.len(),
@@ -190,7 +197,39 @@ fn tree_tool(args: &Json) -> Result<Json, String> {
         "moved": {"total": moved.len(), "items": moved.into_iter().skip(offset).take(limit).collect::<Vec<_>>()},
         "only_here": cut(gone),
         "only_there": cut(came),
-    }))
+    })
+}
+
+/// A build's script against an earlier one (`project_build`'s
+/// `compare`): functions as `jass_tree` compares them (`here` the new),
+/// and globals new, gone and of another type.
+pub(crate) fn compare_builds(new: &str, old: &str) -> Result<Json, String> {
+    let o = Options { all: false, inline: false, nulls: false };
+    let read = |t: &str| functions_as(t, o, jass_rs::lexer::Dialect::Strict);
+    let (here, there) = (read(new).map_err(|e| format!("the new script: {e}"))?, read(old).map_err(|e| format!("the earlier script: {e}"))?);
+    let mut out = compare_functions(&here, &there, &|_| true, 0, 200);
+    let globals = |t: &str| -> HashMap<String, String> {
+        let Ok(p) = jass_rs::parse_with(t, jass_rs::lexer::Dialect::Strict) else { return HashMap::new() };
+        p.items
+            .iter()
+            .flat_map(|i| match i {
+                jass_rs::ast::TopLevel::Globals(gs) => gs.as_slice(),
+                jass_rs::ast::TopLevel::Global(g) => std::slice::from_ref(g),
+                _ => &[],
+            })
+            .map(|g| (g.name.clone(), format!("{}{}{}", if g.is_constant { "constant " } else { "" }, g.type_name, if g.is_array { " array" } else { "" })))
+            .collect()
+    };
+    let (a, b) = (globals(new), globals(old));
+    let mut added: Vec<&String> = a.keys().filter(|k| !b.contains_key(*k)).collect();
+    let mut gone: Vec<&String> = b.keys().filter(|k| !a.contains_key(*k)).collect();
+    let mut retyped: Vec<Json> = a.iter().filter_map(|(k, t)| b.get(k).filter(|u| *u != t).map(|u| json!([k, u, t]))).collect();
+    added.sort();
+    gone.sort();
+    retyped.sort_by(|x, y| x[0].as_str().cmp(&y[0].as_str()));
+    let page = |l: Vec<&String>| json!({"total": l.len(), "items": l.into_iter().take(200).collect::<Vec<_>>()});
+    out["globals"] = json!({"here": a.len(), "there": b.len(), "only_here": page(added), "only_there": page(gone), "retyped": retyped});
+    Ok(out)
 }
 
 

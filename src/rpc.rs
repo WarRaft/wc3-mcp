@@ -9,8 +9,12 @@
 //!   [`crate::mmp::tools`], [`crate::w3g::tools`], [`crate::wct::tools`], [`crate::shd::tools`],
 //!   [`crate::doo::tools`], [`crate::wtg::tools`], [`crate::trg::tools`], [`crate::w3o::tools`],
 //!   [`crate::txt2::tools`]);
+//!   — each by its first sentence (`short`): 150 tools' whole texts are
+//!   too much to choose from; `tool_help` gives a tool's whole text, or
+//!   finds the tools for a task, or lists a group;
 //! - `tools/call` runs one: its answer is text (JSON for data), and a
-//!   failure is a result with `isError`, so the model reads why;
+//!   failure is a result with `isError`, so the model reads why; a
+//!   parameter the tool hasn't is refused with the ones it has (`unknown`);
 //! - `ping` answers `{}`; notifications (no `id`) get no answer.
 
 use serde_json::{Value, json};
@@ -30,7 +34,7 @@ pub fn handle(line: &str) -> Option<String> {
     let answer = match method {
         "initialize" => result(id, initialize(&params)),
         "ping" => result(id, json!({})),
-        "tools/list" => result(id, json!({"tools": tools()})),
+        "tools/list" => result(id, json!({"tools": listed()})),
         "tools/call" => result(id, call(&params)),
         _ => error(id, -32601, &format!("unknown method {method}")),
     };
@@ -46,7 +50,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": {"tools": {}},
         "serverInfo": {"name": "wc3-mcp", "version": crate::version()},
-        "instructions": "Warcraft III files. Projects (wc3.bni: a map's game folders, roots, code): \
+        "instructions": "tools/list gives each tool's first sentence; tool_help gives the whole texts (names), the tools for a task (task) or a group (group: code, mpq, obj ...). Warcraft III files. Projects (wc3.bni: a map's game folders, roots, code): \
             the tools that need the game's files (names, UI\\TriggerData.txt, metadata) take `game` and `roots`, \
             and without them the settings of the project of the file they work on (the nearest wc3.bni above it, \
             or `project`); project_info shows a project's settings and where the editor's files come from, \
@@ -116,7 +120,33 @@ fn initialize(params: &Value) -> Value {
 fn call(params: &Value) -> Value {
     let name = params.get("name").and_then(Value::as_str).unwrap_or("");
     let args = params.get("arguments").cloned().unwrap_or(json!({}));
-    let answer = crate::mpq::call(name, &args)
+    let answer = if name == "tool_help" {
+        Some(tool_help(&args))
+    } else {
+        unknown(name, &args).map(Err)
+    };
+    let answer = answer.unwrap_or_else(|| answer_of(name, &args));
+    match answer {
+        // A tool that answers with more than text (a picture): its content
+        // as it is.
+        Ok(v) if v.get("mcp_content").is_some_and(Value::is_array) => {
+            json!({"content": v["mcp_content"], "isError": false})
+        }
+        Ok(v) => {
+            let text = match v {
+                Value::String(s) => s,
+                // Compact: big reads cost the model fewer tokens.
+                other => other.to_string(),
+            };
+            json!({"content": [{"type": "text", "text": text}], "isError": false})
+        }
+        Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
+    }
+}
+
+fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
+    let args = args.clone();
+    crate::mpq::call(name, &args)
         .or_else(|| crate::casc::call(name, &args))
         .or_else(|| crate::obj::call(name, &args))
         .or_else(|| crate::objects::call(name, &args))
@@ -150,23 +180,154 @@ fn call(params: &Value) -> Value {
         .or_else(|| crate::code::call(name, &args))
         .or_else(|| crate::nav::call(name, &args))
         .or_else(|| crate::script::call(name, &args))
-        .unwrap_or_else(|| crate::slk::call(name, &args));
-    match answer {
-        // A tool that answers with more than text (a picture): its content
-        // as it is.
-        Ok(v) if v.get("mcp_content").is_some_and(Value::is_array) => {
-            json!({"content": v["mcp_content"], "isError": false})
-        }
-        Ok(v) => {
-            let text = match v {
-                Value::String(s) => s,
-                // Compact: big reads cost the model fewer tokens.
-                other => other.to_string(),
-            };
-            json!({"content": [{"type": "text", "text": text}], "isError": false})
-        }
-        Err(e) => json!({"content": [{"type": "text", "text": e}], "isError": true}),
+        .unwrap_or_else(|| crate::slk::call(name, &args))
+}
+
+/// Every tool, as each module gives it (whole descriptions), made once.
+fn all_tools() -> &'static [Value] {
+    static ALL: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
+    ALL.get_or_init(|| tools().as_array().cloned().unwrap_or_default())
+}
+
+/// Names that mean the same kind of thing and that tools spell
+/// differently: a miss among them suggests the tool's own.
+const KIN: [&[&str]; 3] = [
+    &["path", "file", "archive", "map", "folder", "dir", "project", "into", "to", "out"],
+    &["names", "name", "ids", "id", "numbers", "number", "index", "keys", "key"],
+    &["masks", "mask", "query", "filter", "pattern", "glob"],
+];
+
+/// A parameter `name` hasn't (the schema's, unless it takes any:
+/// `additionalProperties`): refused, with its parameters and the one meant.
+fn unknown(name: &str, args: &Value) -> Option<String> {
+    let tool = all_tools().iter().find(|t| t["name"] == name)?;
+    let schema = &tool["inputSchema"];
+    if schema.get("additionalProperties").is_some_and(|a| a != &Value::Bool(false)) {
+        return None;
     }
+    let props = schema["properties"].as_object()?;
+    let wrong: Vec<&String> = args.as_object()?.keys().filter(|k| !props.contains_key(k.as_str())).collect();
+    if wrong.is_empty() {
+        return None;
+    }
+    let has: Vec<&str> = props.keys().map(String::as_str).collect();
+    let said: Vec<String> = wrong
+        .iter()
+        .map(|w| {
+            let kin = KIN.iter().find(|k| k.contains(&w.as_str()));
+            let meant = kin.and_then(|k| has.iter().find(|h| k.contains(h))).or_else(|| has.iter().find(|h| h.contains(w.as_str()) || w.contains(*h)));
+            match meant {
+                Some(m) => format!("`{w}` (`{m}`?)"),
+                None => format!("`{w}`"),
+            }
+        })
+        .collect();
+    Some(format!("{name} has no parameter {}; its parameters: {}", said.join(", "), has.join(", ")))
+}
+
+/// The tools as `tools/list` gives them: each by its first sentence
+/// (`short`), and `tool_help` for the rest.
+fn listed() -> Value {
+    let mut out: Vec<Value> = all_tools()
+        .iter()
+        .map(|t| {
+            let mut t = t.clone();
+            let full = t["description"].as_str().unwrap_or("").to_string();
+            t["description"] = short(&full).into();
+            t
+        })
+        .collect();
+    out.push(json!({
+        "name": "tool_help",
+        "description": "Tools' whole descriptions (tools/list gives each its first sentence): `names` some tools' whole texts; `task` the tools fit for a task, by its words; `group` a group's tools (code, jass, map, mpq, obj, trg, w3e ...: a name's first part).",
+        "inputSchema": {"type": "object", "properties": {
+            "names": {"type": "array", "items": {"type": "string"}, "description": "Tools whose whole description to give."},
+            "task": {"type": "string", "description": "What is to be done, in words: the tools whose texts have most of them, best first (10)."},
+            "group": {"type": "string", "description": "A name's first part (code, mpq ...): its tools, each by its first sentence."}
+        }}
+    }));
+    Value::Array(out)
+}
+
+/// A description's first sentence: up to the first `. ` outside brackets
+/// and backticks, cut at a word past 240 characters (`…`). What a tool
+/// may do only when the user asks stays said.
+fn short(full: &str) -> String {
+    let (mut depth, mut tick) = (0i32, false);
+    let mut end = full.len();
+    let b = full.as_bytes();
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'`' => tick = !tick,
+            b'(' | b'[' if !tick => depth += 1,
+            b')' | b']' if !tick => depth -= 1,
+            b'.' if !tick && depth <= 0 && b.get(i + 1).is_none_or(|n| n.is_ascii_whitespace()) => {
+                end = i + 1;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let mut s = full[..end].trim().to_string();
+    const MAX: usize = 240;
+    if s.chars().count() > MAX {
+        let cut: String = s.chars().take(MAX).collect();
+        s = format!("{}…", cut.rsplit_once(' ').map_or(cut.as_str(), |(a, _)| a));
+    }
+    let asks = "only when the user asks";
+    if full.contains(asks) && !s.contains(asks) {
+        s.push_str(" Run it only when the user asks.");
+    }
+    s
+}
+
+fn tool_help(args: &Value) -> Result<Value, String> {
+    let all = all_tools();
+    if let Some(names) = args.get("names").and_then(Value::as_array) {
+        let mut out = serde_json::Map::new();
+        for n in names.iter().filter_map(Value::as_str) {
+            let t = all.iter().find(|t| t["name"] == n).ok_or_else(|| format!("no tool {n}"))?;
+            out.insert(n.into(), t["description"].clone());
+        }
+        return Ok(Value::Object(out));
+    }
+    if let Some(group) = args.get("group").and_then(Value::as_str) {
+        let pre = format!("{}_", group.trim_end_matches('_'));
+        let tools: Vec<Value> = all
+            .iter()
+            .filter(|t| t["name"].as_str().is_some_and(|n| n.starts_with(&pre)))
+            .map(|t| json!({"name": t["name"], "description": short(t["description"].as_str().unwrap_or(""))}))
+            .collect();
+        if tools.is_empty() {
+            let mut groups: Vec<&str> = all.iter().filter_map(|t| t["name"].as_str()?.split('_').next()).collect();
+            groups.dedup();
+            return Err(format!("no group {group}; the groups: {}", groups.join(", ")));
+        }
+        return Ok(Value::Array(tools));
+    }
+    if let Some(task) = args.get("task").and_then(Value::as_str) {
+        // Words, cut to their first five letters: "renaming" finds "rename".
+        let stem = |w: &str| w.chars().take(5).collect::<String>();
+        let words: Vec<String> = task
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 2)
+            .map(|w| stem(&w.to_lowercase()))
+            .collect();
+        let mut scored: Vec<(usize, &Value)> = all
+            .iter()
+            .map(|t| {
+                let text = format!("{} {}", t["name"].as_str().unwrap_or("").replace('_', " "), t["description"].as_str().unwrap_or("")).to_lowercase();
+                let have: std::collections::HashSet<String> = text.split(|c: char| !c.is_alphanumeric()).map(stem).collect();
+                (words.iter().filter(|w| have.contains(*w)).count(), t)
+            })
+            .filter(|(n, _)| *n > 0)
+            .collect();
+        scored.sort_by(|a, b| b.0.cmp(&a.0));
+        return Ok(Value::Array(
+            scored.iter().take(10).map(|(_, t)| json!({"name": t["name"], "description": short(t["description"].as_str().unwrap_or(""))})).collect(),
+        ));
+    }
+    Err("tool_help takes `names`, `task` or `group`".into())
 }
 
 /// Every tool: the SLK ones, the MPQ ones, the object data ones, the

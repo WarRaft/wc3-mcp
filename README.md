@@ -10,8 +10,10 @@ the editor and the model see the same thing. The `wc3` binary ships it as
 
 ## At a glance
 
-- **Code:** `src/rpc.rs` (`initialize`, `ping`, `tools/list`,
-  `tools/call`), `src/source.rs` (a file from disk or inside an archive;
+- **Code:** `src/rpc.rs` (`initialize`, `ping`, `tools/list` with each
+  tool's first sentence, `tool_help` with the whole texts, `tools/call`
+  refusing a parameter a tool hasn't with the likely one), `src/connect.rs`
+  (`wc3` copied to `~/.wc3/bin`, `.mcp.json` naming it), `src/source.rs` (a file from disk or inside an archive;
   the layers a call reads the game through); one module per family, each tool's schema and description in it:
 
   | module | tools |
@@ -35,7 +37,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `fdf.rs`, `txt2.rs` | `fdf_frames`; `txt2_syntax` `txt2_check` `txt2_outline` `txt2_get` `txt2_html` |
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
-  | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_split` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
+  | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_split` `jass_rename` `code_move` `code_natives` `code_cut` `jass_build` `jass_natives` (the project's model kept between calls: `workspace()`); `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` (over the crate jass-state) |
   | `warraft.rs` | `warraft_upload`, `warraft_previews`, `asset_add` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
@@ -429,7 +431,7 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 | `project_info`  | the settings of the project a file or folder is in: game folders and roots (each a folder, a map or missing), sources, exclusions, builds, dialect, lint, the settings' problems, the text; and where the editor's files (`UI\TriggerData.txt` ...) and their patches come from |
 | `project_write` | writes a `wc3.bni`, or its `wc3.local.bni` (one person's own; its sections replace `wc3.bni`'s whole), made if missing, after reading it as the editor does: errors with their lines and nothing written, warnings with what was written |
 | `map_check_we` | our tools checked by a map: the original World Editor (wc3-we) saves it, then each file of it read and written again, `war3map.wpm` and `war3map.mmp` made anew and the built `war3map.j` are compared with its own; what differs, by file and function |
-| `project_build` | builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
+| `project_build` | `compare`: a map, a folder or a `.j` (read before the build) compared with the new script, functions and globals (only here, only there, changed); builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
 | `ui_start` | Edit UI: Test Map with wc3-run's layers view and the WC3 extension's tab of the game's frames in VS Code, through its bridge (`ui.start`); only when the user asks; waits for the game's frames |
 | `ui_frames` | the running game's frames (id, name, class, parent, shown, rectangle, text; `find`, `shown`, `limit`), or one in full (points, size, textures, model, text, children) |
@@ -454,6 +456,9 @@ what VS Code shows.
 | `jass_natives` | what the game's scripts declare as a project sees them (`common.j`, `Blizzard.j`, `common.ai` through its `game=` and roots, the last found winning: UjAPI's `common.j` over the game's): natives, functions, globals, each with its declaration, script, line and the comment above it; by a part of the name (the exact name first) or of the comment, by kind or script |
 | `code_definition` | where a name is declared, as Go to Definition finds it (the wc3-rs server's `index`, in process: scopes, shadowing, members, namespaces): each declaration's file, line, column, kind, namespace, its line of code and the comment above it; a native or a `Blizzard.j` function too (`game`). By `name` (`file`/`line` pick the declaration when several symbols have it: a global and a local, members of two structs), or by a place (`file`, `line`, `col`): what that very name there means |
 | `code_references` | every place a symbol is used, its declarations among them, as Find All References finds them (by meaning, not text), with its line of code, counted by file; a native's uses in the project (the game's scripts' with `game`); a name declared more than once and matched by its name (a struct's member: what a value's struct is isn't known) says so; paged |
+| `code_move` | a declaration (function, global, struct, library ...) moved to another file of the project's code, made if it isn't; nothing written if either file wouldn't parse; a file left empty stays (`emptied`); `dry_run` |
+| `code_cut` | a library cut out of the project: its lines, the `requires`/`needs`/`uses` of it taken out of others; what still names it reported (calls, `ExecuteFunc` strings), nothing written while something does unless `force`; `dry_run` |
+| `code_natives` | declarations for what the project's code calls and nothing declares (a modified game's natives): argument and return types from how they're used, unknown ones noted; written to `to` (a file of the project's code) or given |
 | `code_symbols` | declarations: a file's, as the outline (`file`), or the project's by a part of the name, any case, the exact one first (`query`), by `kind`; parameters and locals with `locals`, the game's scripts with `game`, a build's `war3map.j` with `generated`; paged (`more`: what's left) |
 
 ## Reference: Object collections

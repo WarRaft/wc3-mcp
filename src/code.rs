@@ -42,11 +42,11 @@ pub fn tools() -> Value {
         },
         {
             "name": "code_fix",
-            "description": "Fixes a JASS file as the editor's Fix button does: everything that has one meaning only, each fix proved by reading the code again to the same program (an empty else, parentheses that group nothing, a value set to a local that nothing reads and an unused local, when what they set does at most @effect read (the natives' @pure/@effect tags, the map's functions worked out from their code); in any file but strict JASS also call, set, local, takes nothing, returns nothing). A source is fixed with the code it goes with (every JASS file of the project it sees); a map's war3map.j alone, kept strict JASS. The project's [fix] turns fixes off (all on), and a fix whose lint rule is on (implicit-keyword ...) isn't made; `only` and `exclude` choose for one call. The project's folder: every source of it. Written back unless `dry_run`; how many places each fix changed, per file, and with `dry_run` the changes as a unified diff.",
+            "description": "Fixes a JASS file as the editor's Fix button does: everything that has one meaning only, each fix proved by reading the code again to the same program (an empty else, parentheses that group nothing, a value set to a local that nothing reads and an unused local, when what they set does at most @effect read (the natives' @pure/@effect tags, the map's functions worked out from their code); in any file but strict JASS also style: call, set, local, takes nothing, returns nothing, which this tool leaves unless asked: `exclude: []` or `only: [\"style\"]`). A source is fixed with the code it goes with (every JASS file of the project it sees); a map's war3map.j alone, kept strict JASS. The project's [fix] turns fixes off (all on), and a fix whose lint rule is on (implicit-keyword ...) isn't made; `only` and `exclude` choose for one call. The project's folder: every source of it. Written back unless `dry_run`; how many places each fix changed, per file, and with `dry_run` the changes as a unified diff.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The JASS file (.j .ai; its project, the nearest wc3.bni above it), or the project's folder or wc3.bni: all its sources"},
                 "only": {"type": "array", "items": {"type": "string"}, "description": "These fixes only, though [fix] turns them off: life-405, wrapper-call, unused-function ... (a wrong name is answered with the list); `style` is redundant-call, -set, -local, -nothing, -globals: the ones that only write the code shorter, in jass-vm's way"},
-                "exclude": {"type": "array", "items": {"type": "string"}, "description": "All that [fix] leaves on but these; `exclude: [\"style\"]` keeps classic JASS's keywords"},
+                "exclude": {"type": "array", "items": {"type": "string"}, "description": "All that [fix] leaves on but these (default [\"style\"] when `only` isn't given: classic JASS's keywords kept; `[]` makes style's too)"},
                 "dry_run": {"type": "boolean", "description": "Say what would change, with a diff, write nothing"},
                 "diff_lines": {"type": "integer", "minimum": 0, "description": "dry_run: the diff's lines at most (default 400)"},
             }, "required": ["path"]},
@@ -74,7 +74,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "jass_rename",
-            "description": "Renames a name of a project's code everywhere it means that symbol, as the editor's rename does: a function, global, local, parameter, type, struct, method, field, library, scope ... in every file of the project (JASS, vJASS, Zinc, Lua, AngelScript; the custom script inside a map too), shadowing and scopes respected. Natives' declarations and the game's scripts are never touched: a native's or a game function's uses in the project are redirected (a hook: CreateUnit → CreateUnitHook, the native as it was; the hook's own call stays), and the project's own function of a native's name is renamed alone. Refused, with why and nothing written, when it can't be done safely: a name declared nowhere, a game's FDF frame, a member declared in several structs, a new name that isn't a name or is already declared there, a map that can't be written. Give the current name; when several declarations have it (two functions' locals), `file` and `line` pick one. Many names at once by `renames`: the project is read once, and all are renamed or none (a name can't take one that another of the list gives up: two calls). `warnings`: what may still use an old name, an ExecuteFunc of a name made as the game runs (talentId + \"_start\") and strings left as they are (\"s__S_m\"). `dry_run` shows the edits without writing. Lines and columns from 1.",
+            "description": "Renames a name of a project's code everywhere it means that symbol, as the editor's rename does: a function, global, local, parameter, type, struct, method, field, library, scope ... in every file of the project (JASS, vJASS, Zinc, Lua, AngelScript; the custom script inside a map too), shadowing and scopes respected. Natives' declarations and the game's scripts are never touched: a native's or a game function's uses in the project are redirected (a hook: CreateUnit → CreateUnitHook, the native as it was; the hook's own call stays), and the project's own function of a native's name is renamed alone. Refused, with why and nothing written, when it can't be done safely: a name declared nowhere, a game's FDF frame, a member declared in several structs, a new name that isn't a name or is already declared there, a map that can't be written. Give the current name; when several declarations have it (two functions' locals), `file` and `line` pick one. Many names at once by `renames`: the project is read once, and all are renamed or none (made at once: a name another of the list gives up is free, a → b with b → c, a swap). `warnings`: what may still use an old name, an ExecuteFunc of a name made as the game runs (talentId + \"_start\") and strings left as they are (\"s__S_m\"). `dry_run` shows the edits without writing. Lines and columns from 1.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it (the nearest wc3.bni above it)"},
                 "renames": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "new_name": {"type": "string"}, "file": {"type": "string"}, "line": {"type": "integer"}}, "required": ["name", "new_name"]}, "description": "Many, in place of name and new_name: each with its own file and line when needed"},
@@ -84,6 +84,36 @@ pub fn tools() -> Value {
                 "line": {"type": "integer", "minimum": 1, "description": "Its line there, when the file has several"},
                 "dry_run": {"type": "boolean", "description": "Only show what would change (default false)"},
             }, "required": ["path"]},
+        },
+        {
+            "name": "code_move",
+            "description": "Moves a function or a global of a project's code into another file of it (made when it isn't there), its name and every use as they were: a function with the comment lines right above it, put at the file's end; a global into the file's globals block (one made at its top when it has none). Only from a file's top: one in a library or scope stays (moved out, what sees it would change). The file's line endings kept; both files read again after, and nothing written if either wouldn't parse; a file it leaves empty stays (`emptied`). `dry_run`: the two files' changes as a diff.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
+                "name": {"type": "string", "description": "The function or global"},
+                "to": {"type": "string", "description": "The file it goes to (of the project's folder, or absolute)"},
+                "file": {"type": "string", "description": "The file it's in, when several declare the name"},
+                "dry_run": {"type": "boolean", "description": "The diff only, nothing written"},
+            }, "required": ["path", "name", "to"]},
+        },
+        {
+            "name": "code_natives",
+            "description": "Declarations of the functions a project's code calls and nothing declares (the target game's natives: a modified game's, memory hacking's ...): one native each, its parameters' types told by the arguments it's called with, its value's by what's wanted where it's called (a set's variable, a parameter, a condition), nothing when only called as a statement; what nothing tells is integer, marked so. The text, or written to `to` (a file of the project's code: it's read with the rest). Each with where it's called.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
+                "to": {"type": "string", "description": "The file to write (of the project's folder, or absolute; replaced); left out: the text only"},
+            }, "required": ["path"]},
+        },
+        {
+            "name": "code_cut",
+            "description": "Cuts a library (or scope) out of a project's code: first what outside it uses it, each of its functions, globals and structs others name (with where), the libraries that require it, strings that are one of its names (ExecuteFunc's); with `write` the library taken out, its name out of the others' requires, and with `stubs` what's still used declared in a file of its own (`natives`: native declarations, for a game that has them; `functions`: functions doing nothing, returning 0, null, false or \"\"; globals as they were declared). Nothing written unless `write`.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
+                "library": {"type": "string", "description": "The library's or scope's name"},
+                "write": {"type": "boolean", "description": "Take it out (default false: what uses it only)"},
+                "stubs": {"type": "string", "enum": ["natives", "functions"], "description": "With `write`: what's still used declared again"},
+                "to": {"type": "string", "description": "The stubs' file (default: <library>_stubs.j beside the library's file)"},
+            }, "required": ["path", "library"]},
         },
         {
             "name": "jass_build",
@@ -128,6 +158,9 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "jass_natives" => natives(args),
         "jass_build" => build(args),
         "jass_rename" => rename(args),
+        "code_move" => move_symbol(args),
+        "code_natives" => natives_of_calls(args),
+        "code_cut" => cut_library(args),
         _ => return None,
     })
 }
@@ -148,8 +181,8 @@ fn check(args: &Value) -> Result<Value, String> {
         return check_strict(list, &at, &root, errors_only, limit);
     }
 
-    let mut ws = Workspace::default();
-    ws.set_roots(vec![root.clone()]);
+    let (mut ws, root) = workspace(args)?;
+    ws.republish_all();
     let mut files = 0;
     let mut problems = Vec::new();
     // (AngelScript's compiler's problems too: waited for.)
@@ -272,7 +305,11 @@ fn fix(args: &Value) -> Result<Value, String> {
         let list = v.as_array().and_then(|l| l.iter().map(|n| n.as_str().map(String::from)).collect::<Option<Vec<_>>>());
         list.map(Some).ok_or(format!("'{k}' is a list of fixes' names"))
     };
-    let pick = wc3_server::fix::Pick::new(names("only")?.as_deref(), &names("exclude")?.unwrap_or_default())?;
+    // An agent's call changes meaning only, unless it asks for style: the
+    // editor's button is the one that writes jass-vm's way.
+    let only = names("only")?;
+    let exclude = names("exclude")?.unwrap_or_else(|| if only.is_none() { vec!["style".into()] } else { vec![] });
+    let pick = wc3_server::fix::Pick::new(only.as_deref(), &exclude)?;
     let (ws, root) = workspace(args)?;
     let id = path.to_string_lossy().into_owned();
     // The whole project (its folder, its wc3.bni): every source with the
@@ -500,16 +537,94 @@ fn ranges(lines: &[usize]) -> Vec<[usize; 2]> {
 }
 
 /// The project's workspace, loaded as the editor loads it, and its root.
-pub(crate) fn workspace(args: &Value) -> Result<(Workspace, PathBuf), String> {
+/// The project's model, kept between calls (one project's: another's
+/// takes its place): each call reads again only the files whose time or
+/// size changed since the last (`Workspace::disk_changed`), as the editor
+/// does when files change on disk; a project read anew is read whole.
+struct Kept {
+    root: PathBuf,
+    ws: Workspace,
+    stamps: std::collections::HashMap<PathBuf, (std::time::SystemTime, u64)>,
+}
+
+static KEPT: std::sync::Mutex<Option<Kept>> = std::sync::Mutex::new(None);
+
+/// The kept model, for the call (`workspace`).
+pub(crate) struct Ws(std::sync::MutexGuard<'static, Option<Kept>>);
+
+impl std::ops::Deref for Ws {
+    type Target = Workspace;
+    fn deref(&self) -> &Workspace {
+        &self.0.as_ref().expect("kept").ws
+    }
+}
+
+impl std::ops::DerefMut for Ws {
+    fn deref_mut(&mut self) -> &mut Workspace {
+        &mut self.0.as_mut().expect("kept").ws
+    }
+}
+
+/// Each file's time and size under the project's folder and the roots
+/// and sources outside it (hidden folders, `build/`, the game's aside).
+fn stamps(root: &Path) -> std::collections::HashMap<PathBuf, (std::time::SystemTime, u64)> {
+    let mut out = std::collections::HashMap::new();
+    let mut places = vec![root.to_path_buf()];
+    if let Ok(src) = std::fs::read_to_string(root.join(wc3_server::project::MANIFEST)) {
+        let (p, _) = wc3_server::project::load(root, &src);
+        places.extend(p.roots.iter().chain(p.sources.iter().map(|m| &m.base)).filter(|r| !r.starts_with(root)).cloned());
+    }
+    while let Some(at) = places.pop() {
+        let Ok(meta) = std::fs::metadata(&at) else { continue };
+        if meta.is_file() {
+            out.insert(at, (meta.modified().unwrap_or(std::time::UNIX_EPOCH), meta.len()));
+            continue;
+        }
+        for e in std::fs::read_dir(&at).into_iter().flatten().flatten() {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with('.') || (at == root && (name == "build" || name == "node_modules")) {
+                continue;
+            }
+            places.push(e.path());
+        }
+    }
+    out
+}
+
+pub(crate) fn workspace(args: &Value) -> Result<(Ws, PathBuf), String> {
     let at = PathBuf::from(arg_str(args, "path")?);
     let at = std::path::absolute(&at).unwrap_or(at);
     let (_, manifest, _) = crate::source::load_project(&at)
         .ok_or(format!("{}: no {} in it or above it (project_write makes one)", at.display(), wc3_server::project::MANIFEST))?;
     let root = manifest.parent().ok_or("a manifest without a folder")?.to_path_buf();
-    let mut ws = Workspace::default();
-    ws.set_roots(vec![root.clone()]);
-    ws.take_reports();
-    Ok((ws, root))
+    // A call that failed half way leaves no model to trust: read anew.
+    let mut kept = KEPT.lock().unwrap_or_else(|e| {
+        let mut g = e.into_inner();
+        *g = None;
+        g
+    });
+    let now = stamps(&root);
+    match kept.as_mut() {
+        Some(k) if k.root == root => {
+            let mut changed: Vec<PathBuf> = now.iter().filter(|(p, s)| k.stamps.get(*p) != Some(s)).map(|(p, _)| p.clone()).collect();
+            changed.extend(k.stamps.keys().filter(|p| !now.contains_key(*p)).cloned());
+            if !changed.is_empty() {
+                k.ws.disk_changed(&changed);
+            }
+            k.stamps = now;
+            k.ws.take_reports();
+        }
+        _ => {
+            // The last project's model gone before this one's is made.
+            *kept = None;
+            let mut ws = Workspace::default();
+            ws.set_roots(vec![root.clone()]);
+            ws.take_reports();
+            *kept = Some(Kept { root: root.clone(), ws, stamps: now });
+        }
+    }
+    Ok((Ws(kept), root))
 }
 
 /// The editor's position (UTF-16 columns from 0) of a name's start.
@@ -538,9 +653,21 @@ impl Spec {
     }
 }
 
-/// The declaration `spec` means, and every place it's written; or why it
-/// can't be renamed.
-fn renamed<'a>(ws: &'a Workspace, root: &Path, spec: &Spec) -> Result<(&'a str, &'a parser_rs::Occurrence, Vec<wc3_server::index::Location>), String> {
+type Declared<'a> = (&'a str, &'a wc3_server::document::Document, &'a parser_rs::Occurrence);
+
+/// Every place the declaration `spec` means (`declared`) is written; or
+/// why it can't be renamed. `freed`: the other declarations renamed in
+/// the same call, whose names are free then.
+fn renamed<'a>(ws: &'a Workspace, (id, doc, target): Declared<'a>, spec: &Spec, freed: &[(&str, usize, usize)]) -> Result<Vec<wc3_server::index::Location>, String> {
+    let answer = wc3_server::rename::rename_freeing(ws, id, position_of(&doc.text, target), &spec.new_name, freed);
+    if !answer.text.is_empty() {
+        return Err(answer.text);
+    }
+    Ok(answer.locations)
+}
+
+/// The declaration `spec` means; or why it can't be renamed.
+fn declared<'a>(ws: &'a Workspace, root: &Path, spec: &Spec) -> Result<Declared<'a>, String> {
     let (name, file, line) = (&spec.name, &spec.file, spec.line);
     // The declaration meant: the only one of the name, or the one `file`
     // and `line` pick.
@@ -559,7 +686,7 @@ fn renamed<'a>(ws: &'a Workspace, root: &Path, spec: &Spec) -> Result<(&'a str, 
     if file.is_none() && decls.iter().any(|d| !ws.is_generated(d.0)) {
         decls.retain(|d| !ws.is_generated(d.0));
     }
-    let (id, doc, target) = match decls.as_slice() {
+    match decls.as_slice() {
         [] => {
             // The game's own: said so.
             let game = ws.all_files().find(|(id, _, occ)| ws.is_game(id) && occ.iter().any(|o| o.declaration && o.name == *name));
@@ -570,17 +697,12 @@ fn renamed<'a>(ws: &'a Workspace, root: &Path, spec: &Spec) -> Result<(&'a str, 
             let where_ = file.as_ref().map_or(String::new(), |f| format!(" in {}", relative(root, &f.to_string_lossy())));
             return Err(format!("nothing named `{name}` is declared{where_} in the project: only the project's own names can be renamed"));
         }
-        [one] => *one,
+        [one] => Ok(*one),
         many => {
             let places: Vec<String> = many.iter().map(|(id, _, o)| format!("{}:{} ({:?})", relative(root, id), o.line, o.kind)).collect();
-            return Err(format!("`{name}` is declared {} times: give `file` (and `line`) of the one meant: {}", many.len(), places.join(", ")));
+            Err(format!("`{name}` is declared {} times: give `file` (and `line`) of the one meant: {}", many.len(), places.join(", ")))
         }
-    };
-    let answer = wc3_server::rename::rename(ws, id, position_of(&doc.text, target), &spec.new_name);
-    if !answer.text.is_empty() {
-        return Err(answer.text);
     }
-    Ok((id, target, answer.locations))
 }
 
 /// What the renames may break that no rename sees: an `ExecuteFunc` whose
@@ -635,13 +757,24 @@ fn rename(args: &Value) -> Result<Value, String> {
         return Err("'renames' has none".into());
     }
 
-    // Every one found before any is made: all, or none.
+    // Every one found before any is made: all, or none. Made at once: a
+    // name another renames away is free (a → b, b → c; a swap).
     let mut refused: Vec<String> = Vec::new();
-    let mut found = Vec::new();
+    let said = |spec: &Spec, why: String| if list.is_some() { format!("`{}` → `{}`: {why}", spec.name, spec.new_name) } else { why };
+    let mut declarations = Vec::new();
     for spec in specs {
-        match renamed(&ws, &root, &spec) {
-            Ok((id, target, places)) => found.push((spec, id, target, places)),
-            Err(why) => refused.push(if list.is_some() { format!("`{}` → `{}`: {why}", spec.name, spec.new_name) } else { why }),
+        match declared(&ws, &root, &spec) {
+            Ok(d) => declarations.push((spec, d)),
+            Err(why) => refused.push(said(&spec, why)),
+        }
+    }
+    let keys: Vec<Option<(&str, usize, usize)>> = declarations.iter().map(|(s, (id, _, o))| (s.name != s.new_name).then_some((*id, o.line, o.col))).collect();
+    let mut found = Vec::new();
+    for (i, (spec, d)) in declarations.into_iter().enumerate() {
+        let freed: Vec<(&str, usize, usize)> = keys.iter().enumerate().filter(|(j, _)| *j != i).filter_map(|(_, k)| *k).collect();
+        match renamed(&ws, d, &spec, &freed) {
+            Ok(places) => found.push((spec, d.0, d.2, places)),
+            Err(why) => refused.push(said(&spec, why)),
         }
     }
     // Two made one, or one made two: seen by no rename alone.
@@ -742,6 +875,381 @@ fn rename(args: &Value) -> Result<Value, String> {
         out["warnings"] = json!(warnings);
         out["warnings_total"] = json!(warned);
     }
+    Ok(out)
+}
+
+/// `code_cut`: see its description.
+fn cut_library(args: &Value) -> Result<Value, String> {
+    use jass_rs::ast::{Access, TopLevel};
+    let (ws, root) = workspace(args)?;
+    let name = arg_str(args, "library")?.to_string();
+    let write = args.get("write").and_then(Value::as_bool).unwrap_or(false);
+    let dialect = jass_rs::lexer::Dialect::VJass;
+    // Its file and declaration.
+    let mut found = None;
+    for (id, doc, _) in ws.all_files().filter(|(id, doc, _)| !ws.is_game(id) && !ws.is_generated(id) && doc.language == wc3_server::document::Language::Jass) {
+        let Ok(p) = jass_rs::parse_with(&doc.text, dialect) else { continue };
+        if let Some(l) = p.items.iter().find_map(|i| match i {
+            TopLevel::Library(l) if l.name == name => Some(l.clone()),
+            _ => None,
+        }) {
+            found = Some((id.to_string(), doc, l));
+            break;
+        }
+    }
+    let (id, doc, lib) = found.ok_or_else(|| format!("no library or scope '{name}' at a file's top in the project"))?;
+    // What it gives others: each by the name they know it by.
+    struct Member {
+        known: String,
+        kind: &'static str,
+        item: TopLevel,
+    }
+    let mut members: Vec<Member> = Vec::new();
+    let known = |n: &str, a: Access| match a {
+        Access::Public => Some(format!("{name}_{n}")),
+        Access::Private => None,
+        _ => Some(n.to_string()),
+    };
+    fn flat(items: &[TopLevel], out: &mut Vec<TopLevel>) {
+        for i in items {
+            match i {
+                TopLevel::Library(l) => flat(&l.items, out),
+                TopLevel::Globals(gs) => out.extend(gs.iter().map(|g| TopLevel::Global(g.clone()))),
+                _ => out.push(i.clone()),
+            }
+        }
+    }
+    let mut items = Vec::new();
+    flat(&lib.items, &mut items);
+    for i in items {
+        let (n, kind) = match &i {
+            TopLevel::Function(f) => (known(&f.sig.name, f.sig.modifiers.access), "function"),
+            TopLevel::Global(g) => (known(&g.name, g.modifiers.access), "global"),
+            TopLevel::Struct(st) => (known(&st.name, st.modifiers.access), "struct"),
+            _ => (None, ""),
+        };
+        if let Some(known) = n {
+            members.push(Member { known, kind, item: i });
+        }
+    }
+    let inside = |fid: &str, line: usize| fid == id && line >= lib.line && line <= lib.end_line;
+    let mut used = Vec::new();
+    let mut required_by = Vec::new();
+    let mut strings = Vec::new();
+    for (fid, _, occ) in ws.all_files().filter(|(f, _, _)| !ws.is_game(f)) {
+        for o in occ.iter().filter(|o| !o.declaration && !inside(fid, o.line)) {
+            if o.kind == parser_rs::SymbolKind::Library && o.name == name {
+                required_by.push(format!("{}:{}", relative(&root, fid), o.line));
+            }
+        }
+        for l in ws.literals(fid).iter().filter(|l| !inside(fid, l.span.start_line)) {
+            if members.iter().any(|m| m.known == l.text) {
+                strings.push(format!("{}:{}: {:?}", relative(&root, fid), l.span.start_line, l.text));
+            }
+        }
+    }
+    let mut still: Vec<&Member> = Vec::new();
+    let root_ref = &root;
+    let inside = &inside;
+    for m in &members {
+        let at: Vec<String> = ws
+            .all_files()
+            .filter(|(f, _, _)| !ws.is_game(f))
+            .flat_map(|(fid, _, occ)| occ.iter().filter(move |o| !o.declaration && o.scope == parser_rs::Scope::Project && o.symbol_name() == m.known && !inside(fid, o.line)).map(move |o| format!("{}:{}", relative(root_ref, fid), o.line)))
+            .collect();
+        if !at.is_empty() {
+            used.push(json!({"name": m.known, "kind": m.kind, "uses": at.len(), "at": at.iter().take(10).collect::<Vec<_>>()}));
+            still.push(m);
+        }
+    }
+    let shown = relative(&root, &id);
+    let mut out = json!({"library": name, "file": shown, "lines": [lib.line, lib.end_line], "used_outside": used, "required_by": required_by, "strings": strings, "written": false});
+    if !write {
+        return Ok(out);
+    }
+    let stubs = args.get("stubs").and_then(Value::as_str);
+    if let Some(m) = still.iter().find(|m| m.kind == "struct").filter(|_| stubs.is_some()) {
+        return Err(format!("nothing written: the struct '{}' is still used, and no stub stands for a struct", m.known));
+    }
+    // Its file without it; the others' requires without it.
+    let path = doc.path.clone().ok_or("a file without a path")?;
+    let lines: Vec<&str> = parser_rs::lines::split_inclusive(&doc.text).collect();
+    let mut edits: std::collections::BTreeMap<PathBuf, String> = std::collections::BTreeMap::new();
+    edits.insert(path.clone(), lines[..lib.line - 1].iter().chain(&lines[lib.end_line..]).copied().collect());
+    for r in &required_by {
+        let (file, line) = r.rsplit_once(':').ok_or("a place")?;
+        let line: usize = line.parse().map_err(|_| "a line")?;
+        let fp = if Path::new(file).is_absolute() { PathBuf::from(file) } else { root.join(file) };
+        let text = match edits.get(&fp) {
+            Some(t) => t.clone(),
+            None => std::fs::read_to_string(&fp).map_err(|e| format!("{}: {e}", fp.display()))?,
+        };
+        let mut ls: Vec<String> = parser_rs::lines::split_inclusive(&text).map(String::from).collect();
+        let Some(l) = ls.get_mut(line - 1) else { continue };
+        *l = without_requirement(l, &name);
+        edits.insert(fp, ls.concat());
+    }
+    if let Some(kind) = stubs {
+        let mut text = format!("// What's left of the library {name} (code_cut): still used, declared again.\n");
+        for m in &still {
+            match &m.item {
+                TopLevel::Function(f) => {
+                    let takes = if f.sig.params.is_empty() { "nothing".to_string() } else { f.sig.params.iter().map(|p| format!("{} {}", p.type_name, p.name)).collect::<Vec<_>>().join(", ") };
+                    let returns = f.sig.returns.clone().unwrap_or_else(|| "nothing".into());
+                    if kind == "natives" {
+                        text.push_str(&format!("native {} takes {takes} returns {returns}\n", m.known));
+                    } else {
+                        let value = match returns.as_str() {
+                            "nothing" => String::new(),
+                            "integer" | "real" => "    return 0\n".into(),
+                            "boolean" => "    return false\n".into(),
+                            "string" => "    return \"\"\n".into(),
+                            _ => "    return null\n".into(),
+                        };
+                        text.push_str(&format!("function {} takes {takes} returns {returns}\n{value}endfunction\n", m.known));
+                    }
+                }
+                TopLevel::Global(g) => {
+                    let line = lines.get(g.line - 1).map_or(String::new(), |l| l.trim().trim_start_matches("public ").to_string());
+                    let line = if m.known != g.name { line.replacen(&g.name, &m.known, 1) } else { line };
+                    text.push_str(&format!("globals\n    {line}\nendglobals\n"));
+                }
+                _ => {}
+            }
+        }
+        let to = match args.get("to").and_then(Value::as_str) {
+            Some(t) if Path::new(t).is_absolute() => PathBuf::from(t),
+            Some(t) => root.join(t),
+            None => path.with_file_name(format!("{name}_stubs.j")),
+        };
+        edits.insert(to.clone(), text);
+        out["stubs"] = json!(relative(&root, &to.to_string_lossy()));
+    }
+    for (p, t) in &edits {
+        if let Err(e) = jass_rs::parse_with(t, dialect) {
+            return Err(format!("nothing written: {} wouldn't parse ({}:{}: {})", relative(&root, &p.to_string_lossy()), e.line, e.col, e.message));
+        }
+    }
+    for (p, t) in &edits {
+        if let Some(dir) = p.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(p, t).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    out["written"] = json!(true);
+    Ok(out)
+}
+
+/// A library's header line without `name` among its requires (`needs`,
+/// `uses`, `optional` ones too); the keyword gone with the last.
+fn without_requirement(line: &str, name: &str) -> String {
+    let lower = line.to_lowercase();
+    let Some((kw_at, kw)) = ["requires", "needs", "uses"].iter().filter_map(|k| lower.find(&format!(" {k} ")).map(|i| (i, *k))).min() else { return line.to_string() };
+    let list_at = kw_at + kw.len() + 2;
+    let end = line.trim_end_matches(['\r', '\n']).len();
+    let rest = &line[list_at..end];
+    let (list, tail) = match rest.find("initializer") {
+        Some(i) => (&rest[..i], &rest[i..]),
+        None => (rest, ""),
+    };
+    let kept: Vec<&str> = list.split(',').map(str::trim).filter(|x| !x.is_empty() && x.trim_start_matches("optional ").trim() != name).collect();
+    let head = &line[..kw_at];
+    let newline = &line[end..];
+    let tail = if tail.is_empty() { String::new() } else { format!(" {}", tail.trim()) };
+    if kept.is_empty() {
+        format!("{head}{tail}{newline}")
+    } else {
+        format!("{head} {kw} {}{tail}{newline}", kept.join(", "))
+    }
+}
+
+/// `code_natives`: see its description.
+fn natives_of_calls(args: &Value) -> Result<Value, String> {
+    let (ws, root) = workspace(args)?;
+    struct Seen {
+        args: Vec<Option<String>>,
+        returns: Option<String>,
+        valued: bool,
+        at: Vec<String>,
+        counts: std::collections::BTreeSet<usize>,
+    }
+    let mut seen: std::collections::BTreeMap<String, Seen> = std::collections::BTreeMap::new();
+    let mut ids: Vec<&str> = ws.all_files().filter(|(id, doc, _)| !ws.is_game(id) && doc.language == wc3_server::document::Language::Jass).map(|(id, _, _)| id).collect();
+    ids.sort_unstable();
+    let mut blind = Vec::new();
+    for id in ids {
+        let Some(calls) = ws.unknown_calls(id) else {
+            blind.push(relative(&root, id));
+            continue;
+        };
+        for u in calls {
+            let s = seen.entry(u.name.clone()).or_insert_with(|| Seen { args: Vec::new(), returns: None, valued: false, at: Vec::new(), counts: Default::default() });
+            s.counts.insert(u.args.len());
+            if s.args.len() < u.args.len() {
+                s.args.resize(u.args.len(), None);
+            }
+            for (i, a) in u.args.iter().enumerate() {
+                if s.args[i].is_none() {
+                    s.args[i] = a.clone();
+                }
+            }
+            if s.returns.is_none() {
+                s.returns = u.returns.clone();
+            }
+            s.valued |= !u.statement;
+            if s.at.len() < 5 {
+                s.at.push(format!("{}:{}", relative(&root, id), u.line));
+            }
+        }
+    }
+    let mut text = String::from("// Called by the project's code, declared nowhere: the target game's natives (code_natives).\n");
+    let mut items = Vec::new();
+    for (name, s) in &seen {
+        let mut guessed: Vec<String> = Vec::new();
+        let params: Vec<String> = s
+            .args
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                let t = a.clone().unwrap_or_else(|| {
+                    guessed.push(format!("argument {}", i + 1));
+                    "integer".into()
+                });
+                format!("{t} a{}", i + 1)
+            })
+            .collect();
+        let returns = match (&s.returns, s.valued) {
+            (Some(r), _) => r.clone(),
+            (None, false) => "nothing".into(),
+            (None, true) => {
+                guessed.push("its value".into());
+                "integer".into()
+            }
+        };
+        let takes = if params.is_empty() { "nothing".to_string() } else { params.join(", ") };
+        let mut note = Vec::new();
+        if !guessed.is_empty() {
+            note.push(format!("{} not told: integer", guessed.join(", ")));
+        }
+        if s.counts.len() > 1 {
+            note.push(format!("called with {} arguments", s.counts.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(" or ")));
+        }
+        let line = format!("native {name} takes {takes} returns {returns}");
+        text.push_str(&line);
+        if !note.is_empty() {
+            text.push_str(&format!(" // {}", note.join("; ")));
+        }
+        text.push('\n');
+        items.push(json!({"name": name, "declaration": line, "notes": note, "called": s.at}));
+    }
+    let mut out = json!({"total": items.len(), "natives": items});
+    if !blind.is_empty() {
+        out["unchecked"] = json!({"note": "files that see no game's common.j (give the project game=): every native would be unknown in them, so they aren't looked at", "total": blind.len(), "items": blind.iter().take(20).collect::<Vec<_>>()});
+    }
+    match args.get("to").and_then(Value::as_str) {
+        Some(to) => {
+            let to = if Path::new(to).is_absolute() { PathBuf::from(to) } else { root.join(to) };
+            if seen.is_empty() {
+                return Ok(out);
+            }
+            if let Some(dir) = to.parent() {
+                std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            }
+            std::fs::write(&to, &text).map_err(|e| format!("{}: {e}", to.display()))?;
+            out["written"] = json!(relative(&root, &to.to_string_lossy()));
+        }
+        None => out["text"] = json!(text),
+    }
+    Ok(out)
+}
+
+/// `code_move`: see its description.
+fn move_symbol(args: &Value) -> Result<Value, String> {
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let (ws, root) = workspace(args)?;
+    let name = arg_str(args, "name")?.to_string();
+    let spec = Spec::of(&json!({"name": name, "new_name": name, "file": args.get("file")}), &root)?;
+    let (id, doc, o) = declared(&ws, &root, &spec)?;
+    use parser_rs::SymbolKind;
+    if !matches!(o.kind, SymbolKind::Function | SymbolKind::Global | SymbolKind::Constant) || o.scope != parser_rs::Scope::Project {
+        return Err(format!("'{name}' is a {:?}: only a function or a global of a file's top moves", o.kind));
+    }
+    if ws.is_strict(id) || ws.is_generated(id) || doc.language != wc3_server::document::Language::Jass {
+        return Err(format!("'{name}' is in {}, which isn't the project's JASS code (a map's script, strict JASS)", relative(&root, id)));
+    }
+    let from = doc.path.clone().ok_or("a file without a path")?;
+    let to = {
+        let t = PathBuf::from(arg_str(args, "to")?);
+        let t = if t.is_absolute() { t } else { root.join(t) };
+        std::path::absolute(&t).unwrap_or(t)
+    };
+    if to == from {
+        return Err("it's in that file already".into());
+    }
+    if !to.starts_with(&root) {
+        return Err(format!("{} isn't in the project ({})", to.display(), root.display()));
+    }
+    if let Some(e) = ws.file(&to.to_string_lossy()).map(|(d, _)| d) {
+        if ws.is_strict(&to.to_string_lossy()) || e.language != wc3_server::document::Language::Jass {
+            return Err(format!("{} isn't the project's JASS code", relative(&root, &to.to_string_lossy())));
+        }
+    }
+    let dialect = jass_rs::lexer::Dialect::VJass;
+    let src = &doc.text;
+    let extent = jass_rs::fix::top_extent(src, dialect, &name)?;
+    let lines: Vec<&str> = parser_rs::lines::split_inclusive(src).collect();
+    let moved: String = lines[extent.first - 1..extent.last].concat();
+    let left: String = lines[..extent.first - 1].iter().chain(&lines[extent.last..]).copied().collect();
+
+    let target_was = match std::fs::read(&to) {
+        Ok(b) => Some(String::from_utf8(b).map_err(|_| format!("{} isn't UTF-8 text", to.display()))?),
+        Err(_) => None,
+    };
+    let target = target_was.clone().unwrap_or_default();
+    let crlf = if target.is_empty() { src.contains("\r\n") } else { target.contains("\r\n") };
+    let nl = if crlf { "\r\n" } else { "\n" };
+    let norm = |t: &str| -> String {
+        let t = t.replace("\r\n", "\n");
+        if crlf { t.replace('\n', "\r\n") } else { t }
+    };
+    let moved = norm(&moved);
+    let sep = if target.is_empty() || target.ends_with('\n') { "" } else { nl };
+    let into = if extent.function {
+        format!("{target}{sep}{}{moved}", if target.trim().is_empty() { "" } else { nl })
+    } else {
+        let line = format!("    {}{nl}", moved.trim());
+        // Into the first globals block at the top, else one made there.
+        let tl: Vec<&str> = parser_rs::lines::split_inclusive(&target).collect();
+        let block = jass_rs::parse_with(&target, dialect).ok().and_then(|p| {
+            p.items.iter().find_map(|i| match i {
+                jass_rs::ast::TopLevel::Globals(gs) if !gs.is_empty() => Some(gs[gs.len() - 1].line),
+                _ => None,
+            })
+        });
+        let end = block.and_then(|last| (last..=tl.len()).find(|n| tl.get(n - 1).is_some_and(|l| l.trim().eq_ignore_ascii_case("endglobals"))));
+        match end {
+            Some(n) => format!("{}{line}{}", tl[..n - 1].concat(), tl[n - 1..].concat()),
+            None => format!("globals{nl}{line}endglobals{nl}{target}"),
+        }
+    };
+    for (what, text) in [(&from, &left), (&to, &into)] {
+        if let Err(e) = jass_rs::parse_with(text, dialect) {
+            return Err(format!("nothing moved: {} wouldn't parse ({}:{}: {})", relative(&root, &what.to_string_lossy()), e.line, e.col, e.message));
+        }
+    }
+    let (fs, ts) = (relative(&root, &from.to_string_lossy()), relative(&root, &to.to_string_lossy()));
+    let mut out = json!({"moved": name, "from": fs, "to": ts, "lines": extent.last - extent.first + 1, "written": !dry_run, "made": target_was.is_none(), "emptied": left.trim().is_empty()});
+    if dry_run {
+        let mut diff = unified(&fs, src, &left);
+        diff.extend(unified(&ts, &target, &into));
+        out["diff"] = json!(diff.join("\n"));
+        return Ok(out);
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&to, into).map_err(|e| format!("{}: {e}", to.display()))?;
+    std::fs::write(&from, left).map_err(|e| format!("{}: {e} ({} has it already: take it out by hand)", from.display(), ts))?;
     Ok(out)
 }
 

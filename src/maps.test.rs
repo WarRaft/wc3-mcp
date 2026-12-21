@@ -22,7 +22,8 @@ fn an_empty_project_its_map_made() {
     std::fs::create_dir_all(&p).unwrap();
     std::fs::write(p.join(".gitignore"), "notes.txt\nbuild/").unwrap();
     let r = run("project_new", json!({"folder": p, "game": game})).unwrap();
-    assert_eq!(r["made"], json!(["wc3.bni", "root/"]));
+    assert_eq!(r["made"], json!(["wc3.bni", "root/", ".mcp.json"]));
+    assert!(std::fs::read_to_string(p.join(".mcp.json")).unwrap().contains("\"mcp\""));
     let text = std::fs::read_to_string(p.join("wc3.bni")).unwrap();
     assert!(text.contains(&format!("game=\"{}\"", game.display())) && text.contains("[map]\nroot=root\n") && text.contains("// The map: its roots"), "{text}");
     assert_eq!(std::fs::read_to_string(p.join(".gitignore")).unwrap(), "notes.txt\nbuild/\n.DS_Store\n.wc3/\nwc3.local.bni\n");
@@ -52,7 +53,7 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     let kept = r["made"][2].as_str().unwrap().to_string();
     let stamped = |s: &str, name: &str| s.len() == 20 + name.len() && s.as_bytes()[4] == b'-' && s.as_bytes()[10] == b'_' && s.as_bytes()[13] == b':' && s.ends_with(&format!("_{name}"));
     assert!(kept.strip_prefix(".backup/").is_some_and(|k| stamped(k, "Hero.w3x")), "{kept}");
-    assert_eq!(r["made"], json!(["wc3.bni", "map.w3x", kept, "root/"]));
+    assert_eq!(r["made"], json!(["wc3.bni", "map.w3x", kept, "root/", ".mcp.json"]));
     assert!(!map.exists() && d.join(&kept).exists());
     assert!(std::fs::read_to_string(d.join("wc3.bni")).unwrap().contains("[map]\nroot=map.w3x\nroot=root\n"));
     assert_eq!(std::fs::read_to_string(d.join(".gitignore")).unwrap(), ".DS_Store\nbuild/\n.wc3/\nwc3.local.bni\n.backup/\n");

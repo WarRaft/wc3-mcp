@@ -1,0 +1,112 @@
+//! An AI agent finding the server: `wc3` copied to a place of its own that
+//! no update moves (`~/.wc3/bin/wc3`, [`install`]: the extension's folder
+//! has its version in its name), and a project's `.mcp.json` naming it
+//! ([`mcp_json`]: `project_new`, VS Code's New Project, `wc3 install
+//! <project>`), so Claude Code and its kin see `wc3 mcp` in the project
+//! without being told.
+//!
+//! `.mcp.json` names the program by `${HOME}` (`${USERPROFILE}` on
+//! Windows), which Claude Code expands: the same file serves everyone's
+//! machine of a system.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+/// The program's name in its place.
+const NAME: &str = if cfg!(windows) { "wc3.exe" } else { "wc3" };
+
+/// The home folder's variable `.mcp.json` names it by.
+const HOME: &str = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+
+/// `~/.wc3/bin/wc3` (`wc3.exe`): where `wc3` stays between updates.
+pub fn stable() -> Option<PathBuf> {
+    std::env::var_os(HOME).map(|h| PathBuf::from(h).join(".wc3").join("bin").join(NAME))
+}
+
+/// `.mcp.json`'s command: [`stable`] by the home folder's variable.
+pub fn command() -> String {
+    format!("${{{HOME}}}/.wc3/bin/{NAME}")
+}
+
+/// This program copied to [`stable`] when the copy there differs (or
+/// isn't); its path. A running copy (Windows keeps it) is moved aside
+/// first (`wc3.old.exe`), the new one put in place whole (written beside,
+/// then renamed). Only `wc3` itself: another program (`wc3-mcp`, a test)
+/// is no `wc3 mcp`, `None`.
+pub fn install() -> Result<Option<PathBuf>, String> {
+    let me = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
+    if me.file_stem().is_none_or(|s| s != "wc3") {
+        return Ok(None);
+    }
+    let to = stable().ok_or_else(|| format!("no home folder (${HOME})"))?;
+    install_from(&me, &to)?;
+    Ok(Some(to))
+}
+
+/// [`install`] of `from` to `to`: whether it copied.
+pub(crate) fn install_from(from: &Path, to: &Path) -> Result<bool, String> {
+    if same_file(from, to) {
+        return Ok(false);
+    }
+    let io = |what: &str, p: &Path, e: std::io::Error| format!("{what} {}: {e}", p.display());
+    let bytes = std::fs::read(from).map_err(|e| io("reading", from, e))?;
+    if std::fs::read(to).is_ok_and(|was| was == bytes) {
+        return Ok(false);
+    }
+    let dir = to.parent().ok_or("no folder")?;
+    std::fs::create_dir_all(dir).map_err(|e| io("making", dir, e))?;
+    let new = dir.join(format!("{NAME}.new"));
+    std::fs::write(&new, &bytes).map_err(|e| io("writing", &new, e))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755)).map_err(|e| io("making runnable", &new, e))?;
+    }
+    if cfg!(windows) && to.exists() {
+        let old = dir.join(format!("{}.old.exe", NAME.trim_end_matches(".exe")));
+        let _ = std::fs::remove_file(&old);
+        std::fs::rename(to, &old).map_err(|e| io("moving aside", to, e))?;
+    }
+    std::fs::rename(&new, to).map_err(|e| io("putting in place", to, e))?;
+    Ok(true)
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    match (a.canonicalize(), b.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// `project`'s `.mcp.json` names `wc3 mcp` (server `wc3`): made, or the
+/// server added to the ones it has (theirs kept; one named `wc3` already
+/// left as it is). Whether it changed; a file that isn't JSON is refused,
+/// never written over.
+pub fn mcp_json(project: &Path) -> Result<bool, String> {
+    let file = project.join(".mcp.json");
+    let mut doc: Value = match std::fs::read_to_string(&file) {
+        Ok(text) if !text.trim().is_empty() => {
+            serde_json::from_str(&text).map_err(|e| format!("{} isn't JSON ({e}): left as it is", file.display()))?
+        }
+        _ => json!({}),
+    };
+    let Some(root) = doc.as_object_mut() else {
+        return Err(format!("{} isn't a JSON object: left as it is", file.display()));
+    };
+    let servers = root.entry("mcpServers").or_insert_with(|| json!({}));
+    let Some(servers) = servers.as_object_mut() else {
+        return Err(format!("{}'s mcpServers isn't an object: left as it is", file.display()));
+    };
+    if servers.contains_key("wc3") {
+        return Ok(false);
+    }
+    servers.insert("wc3".into(), json!({"command": command(), "args": ["mcp"]}));
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())? + "\n";
+    std::fs::write(&file, text).map_err(|e| format!("writing {}: {e}", file.display()))?;
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "connect.test.rs"]
+mod tests;

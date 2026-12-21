@@ -186,7 +186,19 @@ fn project_new(args: &Value) -> Result<Value, String> {
     let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
     std::fs::write(&manifest_file, manifest(game, &roots, None, false)).map_err(io)?;
     ignore(&folder, &ignored).map_err(io)?;
-    Ok(json!({"project": folder, "made": made, "next": if args.get("map").is_some() { "map_to_folder to take the map's files out into root/" } else { "map_new to make its map in root/" }}))
+    // An AI agent in the project finds the server: `.mcp.json` names `wc3`
+    // where no update moves it (`crate::connect`).
+    let mut made = made;
+    let mut connect = Vec::new();
+    match crate::connect::mcp_json(&folder) {
+        Ok(true) => made.push(".mcp.json".into()),
+        Ok(false) => {}
+        Err(e) => connect.push(e),
+    }
+    if let Err(e) = crate::connect::install() {
+        connect.push(format!(".mcp.json names {}, which isn't there: {e}", crate::connect::command()));
+    }
+    Ok(json!({"project": folder, "made": made, "warnings": connect, "next": if args.get("map").is_some() { "map_to_folder to take the map's files out into root/" } else { "map_new to make its map in root/" }}))
 }
 
 /// One of the project's roots, by `[map] root=`'s spelling or its path.

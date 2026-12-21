@@ -97,3 +97,26 @@ fn test_map_says_what_is_wrong_and_runs_nothing() {
     assert!(!e.is_empty(), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A build compared with the one before it (the file about to be written
+/// over read first): functions and globals.
+#[test]
+fn a_build_compared_with_the_last() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-build-compare-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("wc3.bni"), "[code]\nsources=src\n").unwrap();
+    let main = "function main takes nothing returns nothing\nendfunction\nfunction config takes nothing returns nothing\nendfunction\n";
+    std::fs::write(dir.join("src/a.j"), format!("globals\n    integer A = 0\n    integer B = 0\nendglobals\nfunction F takes nothing returns integer\n    return A\nendfunction\nfunction G takes nothing returns integer\n    return 1\nendfunction\n{main}")).unwrap();
+    let first = crate::project::call("project_build", &serde_json::json!({"path": dir})).unwrap().unwrap();
+    assert!(first["errors"].as_array().is_none_or(Vec::is_empty), "{first}");
+    std::fs::write(dir.join("src/a.j"), format!("globals\n    integer A = 0\n    real C = 0\nendglobals\nfunction F takes nothing returns integer\n    return A + 1\nendfunction\nfunction H takes nothing returns integer\n    return 1\nendfunction\n{main}")).unwrap();
+    let out = first["out"].as_str().unwrap().to_string();
+    let r = crate::project::call("project_build", &serde_json::json!({"path": dir, "compare": out})).unwrap().unwrap();
+    let c = &r["compare"];
+    assert_eq!(c["changed"]["items"], serde_json::json!(["F"]), "{c}");
+    assert_eq!(c["moved"]["items"], serde_json::json!([["H", "G"]]), "{c}");
+    assert_eq!(c["globals"]["only_here"]["items"], serde_json::json!(["C"]), "{c}");
+    assert_eq!(c["globals"]["only_there"]["items"], serde_json::json!(["B"]), "{c}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

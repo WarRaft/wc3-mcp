@@ -36,6 +36,7 @@ pub fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
                 "name": {"type": "string", "description": "The [build]'s name; the first one when left out"},
+                "compare": {"type": "string", "description": "An earlier build to compare the new script with (read before building, so the map about to be written over does): a map (its war3map.j) or a .j; `compare` in the answer: functions the same, changed, moved (renamed), only in one, and globals new, gone, of another type"},
             }, "required": ["path"]},
         },
         {
@@ -185,8 +186,37 @@ mod tests;
 fn build(args: &Value) -> Result<Value, String> {
     let at = PathBuf::from(arg_str(args, "path")?);
     crate::warraft::fetch(&at).map_err(|e| format!("the map's assets: {e}"))?;
+    // The earlier script, read before the build writes over it.
+    let earlier = match args.get("compare").and_then(Value::as_str) {
+        Some(c) => {
+            let bytes = if Path::new(c).is_dir() {
+                crate::source::read_bytes(&Path::new(c).join("war3map.j").to_string_lossy(), None)
+            } else if wc3_server::map::is_map_name(Path::new(c)) {
+                crate::source::read_bytes("war3map.j", Some(c))
+            } else {
+                crate::source::read_bytes(c, None)
+            };
+            Some(String::from_utf8_lossy(&bytes.map_err(|e| format!("compare: {e}"))?).into_owned())
+        }
+        None => None,
+    };
     match wc3_server::build::build_at(&at, args.get("name").and_then(Value::as_str)) {
-        Ok(b) => Ok(json!({"build": b.name, "out": b.out, "base": b.base, "files": b.files, "triggers": b.triggers, "script": b.script, "script_lines": b.script_lines, "notes": b.notes, "errors": b.errors})),
+        Ok(b) => {
+            let mut out = json!({"build": b.name, "out": b.out, "base": b.base, "files": b.files, "triggers": b.triggers, "script": b.script, "script_lines": b.script_lines, "notes": b.notes, "errors": b.errors});
+            if let Some(old) = earlier {
+                // The map's script, or the script itself (a project of code alone).
+                let new = if b.out.is_dir() {
+                    crate::source::read_bytes(&b.out.join(&b.script).to_string_lossy(), None)
+                } else if wc3_server::map::is_map_name(&b.out) {
+                    crate::source::read_bytes(&b.script, Some(&b.out.to_string_lossy()))
+                } else {
+                    crate::source::read_bytes(&b.out.to_string_lossy(), None)
+                }
+                .map_err(|e| format!("the new script: {e}"))?;
+                out["compare"] = crate::script::compare_builds(&String::from_utf8_lossy(&new), &old)?;
+            }
+            Ok(out)
+        }
         Err(errors) => Ok(json!({"errors": errors})),
     }
 }

@@ -246,11 +246,11 @@ fn a_file_fixed_with_the_code_it_goes_with() {
     std::fs::write(&a, "function A takes nothing returns nothing\n    if (true) then\n    endif\nendfunction\n").unwrap();
     // main: never unused (another function the fix would remove).
     std::fs::write(&b, "function main takes nothing returns nothing\n    call A()\nendfunction\n").unwrap();
-    let r = call("code_fix", &json!({"path": a, "dry_run": true})).unwrap().unwrap();
+    let r = call("code_fix", &json!({"path": a, "dry_run": true, "exclude": []})).unwrap().unwrap();
     assert_eq!(r["files"].as_array().unwrap().len(), 2, "{r}");
     assert_eq!(r["written"], false);
     assert!(std::fs::read_to_string(&a).unwrap().contains("(true)"));
-    let r = call("code_fix", &json!({"path": a})).unwrap().unwrap();
+    let r = call("code_fix", &json!({"path": a, "exclude": []})).unwrap().unwrap();
     assert_eq!(r["written"], true, "{r}");
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "function A\nendfunction\n");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "function main\n    A()\nendfunction\n");
@@ -298,6 +298,11 @@ fn a_project_fixed_by_the_fixes_chosen() {
     assert_eq!(r["counts"], json!({"redundant-parentheses": 1}), "{r}");
     assert!(std::fs::read_to_string(&a).unwrap().contains("    if GetRandomInt(0, 1) == 1 then\n        call DoNothing()\n    else\n"));
     assert!(run(json!({"path": dir, "only": ["nope"]})).unwrap_err().contains("life-405"));
+    // Style only when asked: classic JASS's keywords kept by default.
+    let r = run(json!({"path": dir, "dry_run": true})).unwrap();
+    assert!(r["counts"].get("redundant-call").is_none(), "{r}");
+    let r = run(json!({"path": dir, "dry_run": true, "exclude": []})).unwrap();
+    assert!(r["counts"].get("redundant-call").is_some(), "{r}");
     let r = call("code_check", &json!({"path": dir, "limit": 0})).unwrap().unwrap();
     assert_eq!((r["shown"].as_u64(), r["problems"].as_array().map(Vec::len)), (Some(0), Some(0)), "{r}");
     assert_eq!(r["by_file"].as_array().unwrap().iter().map(|f| f[1].as_u64().unwrap()).sum::<u64>(), r["total"].as_u64().unwrap(), "{r}");
@@ -314,5 +319,93 @@ fn a_script_split_when_said_so() {
     assert!(!dir.join("war3map").exists());
     call("jass_split", &json!({"path": file, "write": true})).unwrap().unwrap();
     assert!(file.exists() && dir.join("war3map/structs/K.j").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Renamed at once: a name another renames away is free (a chain, a swap).
+#[test]
+fn chains_and_swaps_in_one_call() {
+    let dir = temp("rename-chain");
+    write(&dir.join("wc3.bni"), "[code]\nsources=src\n");
+    let a = dir.join("src/a.j");
+    write(&a, "function A takes nothing returns nothing\nendfunction\nfunction B takes nothing returns nothing\nendfunction\nfunction X takes nothing returns nothing\nendfunction\nfunction Y takes nothing returns nothing\nendfunction\nfunction main takes nothing returns nothing\n    call A()\n    call B()\n    call X()\n    call Y()\nendfunction\n");
+    let run = |a: Value| call("jass_rename", &a).unwrap();
+    // Alone, A → B clashes.
+    assert!(run(json!({"path": dir, "name": "A", "new_name": "B"})).unwrap_err().contains("already declared"));
+    run(json!({"path": dir, "renames": [{"name": "A", "new_name": "B"}, {"name": "B", "new_name": "C"}, {"name": "X", "new_name": "Y"}, {"name": "Y", "new_name": "X"}]})).unwrap();
+    let text = std::fs::read_to_string(&a).unwrap();
+    assert!(text.contains("function B takes") && text.contains("function C takes") && text.contains("    call B()\n    call C()\n    call Y()\n    call X()\n"), "{text}");
+    assert!(text.find("function B").unwrap() < text.find("function C").unwrap() && text.find("function Y").unwrap() < text.find("function X").unwrap());
+    // Two made one still refused.
+    assert!(run(json!({"path": dir, "renames": [{"name": "B", "new_name": "Q"}, {"name": "C", "new_name": "Q"}]})).unwrap_err().contains("both be `Q`"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A function with its comment and a global moved between files; one in
+/// a library stays; the file's line endings kept.
+#[test]
+fn symbols_moved_between_files() {
+    let dir = temp("move");
+    write(&dir.join("wc3.bni"), "[code]\nsources=src\n");
+    let (a, b, c) = (dir.join("src/a.j"), dir.join("src/b.j"), dir.join("src/new/c.j"));
+    write(&a, "globals\n    integer X = 1\n    integer Y = 2\nendglobals\n// Doubles.\nfunction F takes integer i returns integer\n    return i * 2\nendfunction\nlibrary L\n    function Inner takes nothing returns nothing\n    endfunction\nendlibrary\nfunction main takes nothing returns nothing\n    call F(X + Y)\nendfunction\n");
+    write(&b, "globals\r\n    integer Z = 0\r\nendglobals\r\nfunction G takes nothing returns nothing\r\nendfunction\r\n");
+    let run = |a: Value| call("code_move", &a).unwrap();
+    let r = run(json!({"path": dir, "name": "F", "to": "src/b.j", "dry_run": true})).unwrap();
+    assert!(r["diff"].as_str().unwrap().contains("-// Doubles."), "{r}");
+    assert!(std::fs::read_to_string(&a).unwrap().contains("function F"));
+    run(json!({"path": dir, "name": "F", "to": "src/b.j"})).unwrap();
+    run(json!({"path": dir, "name": "X", "to": "src/b.j"})).unwrap();
+    let r = run(json!({"path": dir, "name": "Y", "to": "src/new/c.j"})).unwrap();
+    assert_eq!(r["made"], true);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "globals\nendglobals\nlibrary L\n    function Inner takes nothing returns nothing\n    endfunction\nendlibrary\nfunction main takes nothing returns nothing\n    call F(X + Y)\nendfunction\n");
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), "globals\r\n    integer Z = 0\r\n    integer X = 1\r\nendglobals\r\nfunction G takes nothing returns nothing\r\nendfunction\r\n\r\n// Doubles.\r\nfunction F takes integer i returns integer\r\n    return i * 2\r\nendfunction\r\n");
+    assert_eq!(std::fs::read_to_string(&c).unwrap(), "globals\n    integer Y = 2\nendglobals\n");
+    assert!(run(json!({"path": dir, "name": "Inner", "to": "src/b.j"})).unwrap_err().contains("in L"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The functions the code calls and nothing declares, as natives.
+#[test]
+fn natives_of_what_nothing_declares() {
+    let dir = temp("natives-of-calls");
+    // (Names are checked where the game's common.j is seen.)
+    write(&dir.join("game/Scripts/common.j"), "native I2S takes integer i returns string\n");
+    write(&dir.join("wc3.bni"), &format!("[project]\ngame={}\n[code]\nsources=src\n", dir.join("game").display()));
+    write(&dir.join("src/a.j"), "function F takes nothing returns boolean\n    local integer i = ReadMemory(8)\n    call WriteMemory(i, 1.5)\n    return IsOn(i)\nendfunction\n");
+    write(&dir.join("src/b.j"), "function G takes nothing returns nothing\n    call Poke(ReadMemory(4))\nendfunction\n");
+    let r = call("code_natives", &json!({"path": dir})).unwrap().unwrap();
+    let text = r["text"].as_str().unwrap();
+    assert!(text.contains("native IsOn takes integer a1 returns boolean\n"), "{text}");
+    assert!(text.contains("native Poke takes integer a1 returns nothing // argument 1 not told: integer\n"), "{text}");
+    assert!(text.contains("native ReadMemory takes integer a1 returns integer\n"), "{text}");
+    assert!(text.contains("native WriteMemory takes integer a1, real a2 returns nothing\n"), "{text}");
+    let r = call("code_natives", &json!({"path": dir, "to": "src/natives.j"})).unwrap().unwrap();
+    assert_eq!(r["written"], "src/natives.j");
+    // Read with the rest: nothing unknown left.
+    assert_eq!(call("code_natives", &json!({"path": dir})).unwrap().unwrap()["total"], 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A library cut out: who uses it first; then out, its name out of the
+/// others' requires, what's still used declared again.
+#[test]
+fn a_library_cut_out() {
+    let dir = temp("cut");
+    write(&dir.join("wc3.bni"), "[code]\nsources=src\n");
+    write(&dir.join("src/mem.j"), "library Mem\n    globals\n        integer Base = 0\n        private integer secret = 1\n    endglobals\n    function Read takes integer a returns integer\n        return a + secret\n    endfunction\n    public function Write takes integer a, integer v returns nothing\n    endfunction\n    function Unused takes nothing returns nothing\n    endfunction\nendlibrary\n");
+    write(&dir.join("src/use.j"), "library Use requires Mem, optional Other initializer I\n    private function I takes nothing returns nothing\n        call Mem_Write(Read(Base), 1)\n        call ExecuteFunc(\"Unused\")\n    endfunction\nendlibrary\n");
+    let run = |a: Value| call("code_cut", &a).unwrap().unwrap();
+    let r = run(json!({"path": dir, "library": "Mem"}));
+    let names: Vec<&str> = r["used_outside"].as_array().unwrap().iter().map(|u| u["name"].as_str().unwrap()).collect();
+    // ExecuteFunc("Unused") calls it: used.
+    assert_eq!(names, ["Base", "Read", "Mem_Write", "Unused"], "{r}");
+    assert_eq!(r["required_by"], json!(["src/use.j:1"]));
+    assert!(r["strings"][0].as_str().unwrap().contains("\"Unused\""), "{r}");
+    let r = run(json!({"path": dir, "library": "Mem", "write": true, "stubs": "natives"}));
+    assert_eq!(r["stubs"], "src/Mem_stubs.j");
+    assert_eq!(std::fs::read_to_string(dir.join("src/mem.j")).unwrap(), "");
+    assert!(std::fs::read_to_string(dir.join("src/use.j")).unwrap().starts_with("library Use requires optional Other initializer I\n"));
+    assert_eq!(std::fs::read_to_string(dir.join("src/Mem_stubs.j")).unwrap(), "// What's left of the library Mem (code_cut): still used, declared again.\nglobals\n    integer Base = 0\nendglobals\nnative Read takes integer a returns integer\nnative Mem_Write takes integer a, integer v returns nothing\nnative Unused takes nothing returns nothing\n");
     let _ = std::fs::remove_dir_all(&dir);
 }
