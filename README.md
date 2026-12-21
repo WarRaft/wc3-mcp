@@ -40,7 +40,8 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `warraft.rs` | `warraft_upload`, `asset_add` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
 
-- **Build / test:** `cargo build --release` (`target/release/wc3-mcp`),
+- **Build / test:** `cargo build --release` (`target/release/wc3-mcp` of cargo's build
+  folder: under Work the shared `Work/target`),
   `cargo test`. Claude Code: wc3-rs's `.mcp.json` runs
   `extension/bin/wc3-macos mcp`; elsewhere `claude mcp add wc3 --
   <path>`. VS Code: the WC3 extension ships it (`wc3-rs/server/build.sh`
