@@ -77,6 +77,18 @@ fn declarations() -> Option<PathBuf> {
         .map(|(_, p)| p)
 }
 
+static VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// The version answered (`initialize`, `project_info`): the program's this
+/// server is in (`wc3`'s `main` says it), else this crate's.
+pub fn own_version(version: &str) {
+    let _ = VERSION.set(version.to_string());
+}
+
+pub(crate) fn version() -> &'static str {
+    VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
+}
+
 /// Answers JSON-RPC requests on stdin, a line each, until it closes.
 pub fn run() {
     // The game's declarations: the editor's kept copy of warraft.org's.

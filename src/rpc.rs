@@ -45,7 +45,7 @@ fn initialize(params: &Value) -> Value {
     json!({
         "protocolVersion": version,
         "capabilities": {"tools": {}},
-        "serverInfo": {"name": "wc3-mcp", "version": env!("CARGO_PKG_VERSION")},
+        "serverInfo": {"name": "wc3-mcp", "version": crate::version()},
         "instructions": "Warcraft III files. Projects (wc3.bni: a map's game folders, roots, code): \
             the tools that need the game's files (names, UI\\TriggerData.txt, metadata) take `game` and `roots`, \
             and without them the settings of the project of the file they work on (the nearest wc3.bni above it, \
@@ -53,7 +53,7 @@ fn initialize(params: &Value) -> Value {
             project_write changes them, project_build builds its map, test_map runs it in the game (only when the user asks) (a [build]: the roots' files and war3map.j made anew). Edit UI (the user asks to edit the game's UI, its frames): ui_start starts the game with wc3-run's layers view and VS Code's tab Edit UI (only when the user asks), ui_frames reads the running game's frames (points, size, text, art), ui_set changes one in the game, ui_select shows one to the user, ui_code gives the JASS and FDF of the changes. A modified editor's additions (natives in the GUI) go in a folder root as \
             UI\\TriggerData.patch.txt (and TriggerStrings.patch.txt ...), which change the game's file by meaning. \
             A project's code (JASS, vJASS, Zinc, Lua, AngelScript): code_check gives its problems as the editor \
-            shows them, code_format formats a file as the editor does, code_fix fixes one as its Fix button does, code_merge takes what a build makes again out of a deprotected map's main and config (World Editor's functions put back), jass_rename renames a symbol everywhere it means it (ask it rather than editing names by \
+            shows them, code_format formats a file as the editor does, code_fix fixes one as its Fix button does, code_check's by_rule and by_file sum it up, code_fix's only and exclude choose the fixes and its dry_run shows a diff, jass_split splits a script into files, code_merge takes what a build makes again out of a deprotected map's main and config (World Editor's functions put back), jass_rename renames a symbol (or many at once: renames) everywhere it means it (ask it rather than editing names by \
             hand), jass_natives looks up the game's natives and functions, jass_build builds JASS files into one script, jass_tree takes a script apart by functions (calls, globals, an anonymized tree; two scripts compared), jass_state runs a map script's config and main on our VM with no game and gives (or compares) the virtual map it leaves. \
             SLK tables (.slk: Units\\UnitBalance.slk, \
             the *MetaData.slk ...): slk_info for the columns, slk_read to query rows, \

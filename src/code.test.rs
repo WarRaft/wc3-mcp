@@ -143,8 +143,8 @@ fn rename_across_the_project() {
         "function G\n    local integer count = 1\n    Assist(count)\nendfunction\nfunction H\n    local integer n = 2\nendfunction\n"
     );
     // Refused, nothing written: a native, a name taken, a name not declared.
-    assert_eq!(run(json!({"path": proj, "name": "KillUnit", "new_name": "Kill"})).unwrap_err(), "`KillUnit` is the game's (common.j): it can't be renamed");
-    assert!(run(json!({"path": proj, "name": "Nowhere", "new_name": "Somewhere"})).unwrap_err().starts_with("nothing named `Nowhere` is declared"));
+    assert_eq!(run(json!({"path": proj, "name": "KillUnit", "new_name": "Kill"})).unwrap_err(), "nothing renamed: `KillUnit` is the game's (common.j): it can't be renamed");
+    assert!(run(json!({"path": proj, "name": "Nowhere", "new_name": "Somewhere"})).unwrap_err().starts_with("nothing renamed: nothing named `Nowhere` is declared"));
     let err = run(json!({"path": proj, "name": "G", "new_name": "H"})).unwrap_err();
     assert!(err.starts_with("nothing renamed: `H` is already declared"), "{err}");
     assert!(run(json!({"path": proj, "name": "F", "new_name": "1x"})).unwrap_err().starts_with("nothing renamed:"));
@@ -254,5 +254,65 @@ fn a_file_fixed_with_the_code_it_goes_with() {
     assert_eq!(r["written"], true, "{r}");
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "function A\nendfunction\n");
     assert_eq!(std::fs::read_to_string(&b).unwrap(), "function main\n    A()\nendfunction\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `renames`: all in one reading, or none; what may still say an old name.
+#[test]
+fn many_names_renamed_at_once() {
+    let dir = temp("renames");
+    write(&dir.join("wc3.bni"), "[code]\nsources=src\n");
+    let (a, b) = (dir.join("src/a.j"), dir.join("src/b.j"));
+    write(&a, "integer Count = 0\nfunction x_start takes nothing returns nothing\n    set Count = Count + 1\nendfunction\nfunction Other takes nothing returns nothing\nendfunction\n");
+    write(&b, "function main takes nothing returns nothing\n    local string id = \"x\" + I2S(Count)\n    call x_start() call Other()\nendfunction\nfunction Run takes string id returns nothing\n    call ExecuteFunc(id + \"_start\")\n    call ExecuteFunc(\"Other\")\nendfunction\nstring S = \"Other\"\n".replace(") call", ")\n    call").as_str());
+    let run = |a: Value| call("jass_rename", &a).unwrap();
+    // One can't be: none is.
+    let e = run(json!({"path": dir, "renames": [{"name": "Count", "new_name": "Total"}, {"name": "Nope", "new_name": "N"}, {"name": "x_start", "new_name": "Same"}, {"name": "Other", "new_name": "Same"}]})).unwrap_err();
+    assert!(e.contains("Nope") && e.contains("both be `Same`") && !e.contains("Total"), "{e}");
+    assert!(std::fs::read_to_string(&a).unwrap().contains("Count"));
+    let r = run(json!({"path": dir, "renames": [{"name": "Count", "new_name": "udg_TotalCount"}, {"name": "x_start", "new_name": "XStart"}, {"name": "Other", "new_name": "O"}]})).unwrap();
+    assert_eq!((r["written"].as_bool(), r["names"].as_array().unwrap().len()), (Some(true), 3), "{r}");
+    assert!(std::fs::read_to_string(&a).unwrap().starts_with("integer udg_TotalCount = 0\nfunction XStart takes nothing returns nothing\n    set udg_TotalCount = udg_TotalCount + 1\n"));
+    let text = std::fs::read_to_string(&b).unwrap();
+    assert!(text.contains("I2S(udg_TotalCount)") && text.contains("call O()") && text.contains("ExecuteFunc(\"O\")") && text.contains("S = \"Other\""), "{text}");
+    let w: Vec<&str> = r["warnings"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert_eq!(w.len(), 2, "{w:?}");
+    assert!(w.iter().any(|w| w.starts_with("src/b.j:7:") && w.contains("`x_start`")) && w.iter().any(|w| w.contains("\"Other\"")), "{w:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The project's folder, the fixes of one call, the diff; the counts.
+#[test]
+fn a_project_fixed_by_the_fixes_chosen() {
+    let dir = temp("fix-pick");
+    write(&dir.join("wc3.bni"), "[code]\nsources=src\n[fix]\nempty-else=0\n");
+    let a = dir.join("src/a.j");
+    let text = "function main takes nothing returns nothing\n    if (GetRandomInt(0, 1) == 1) then\n        call DoNothing()\n    else\n    endif\nendfunction\n";
+    write(&a, text);
+    let run = |a: Value| call("code_fix", &a).unwrap();
+    let r = run(json!({"path": dir, "only": ["empty-else"], "dry_run": true})).unwrap();
+    assert_eq!(r["counts"], json!({"empty-else": 1}), "{r}");
+    assert_eq!(r["diff"], "--- src/a.j\n+++ src/a.j\n@@ -2,5 +2,4 @@\n     if (GetRandomInt(0, 1) == 1) then\n         call DoNothing()\n-    else\n     endif\n endfunction", "{r}");
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), text);
+    let r = run(json!({"path": dir, "exclude": ["style"]})).unwrap();
+    assert_eq!(r["counts"], json!({"redundant-parentheses": 1}), "{r}");
+    assert!(std::fs::read_to_string(&a).unwrap().contains("    if GetRandomInt(0, 1) == 1 then\n        call DoNothing()\n    else\n"));
+    assert!(run(json!({"path": dir, "only": ["nope"]})).unwrap_err().contains("life-405"));
+    let r = call("code_check", &json!({"path": dir, "limit": 0})).unwrap().unwrap();
+    assert_eq!((r["shown"].as_u64(), r["problems"].as_array().map(Vec::len)), (Some(0), Some(0)), "{r}");
+    assert_eq!(r["by_file"].as_array().unwrap().iter().map(|f| f[1].as_u64().unwrap()).sum::<u64>(), r["total"].as_u64().unwrap(), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_script_split_when_said_so() {
+    let dir = temp("split");
+    let file = dir.join("war3map.j");
+    write(&file, "function s__K__allocate takes nothing returns nothing\nendfunction\n");
+    let r = call("jass_split", &json!({"path": file})).unwrap().unwrap();
+    assert_eq!((r["written"].as_bool(), r["files"][0]["path"].as_str()), (Some(false), Some("structs/K.j")), "{r}");
+    assert!(!dir.join("war3map").exists());
+    call("jass_split", &json!({"path": file, "write": true})).unwrap().unwrap();
+    assert!(file.exists() && dir.join("war3map/structs/K.j").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }

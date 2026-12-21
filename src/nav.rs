@@ -311,7 +311,12 @@ fn symbols(args: &Value) -> Result<Value, String> {
         v["name"] = json!(m.2.name);
         v
     }).collect();
-    Ok(json!({"total": total, "items": items}))
+    let shown = offset + items.len();
+    let mut out = json!({"total": total, "items": items});
+    if shown < total {
+        out["more"] = json!(format!("{} more: offset={shown}, or a larger limit", total - shown));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

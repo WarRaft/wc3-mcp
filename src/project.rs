@@ -119,6 +119,8 @@ fn info(args: &Value) -> Result<Value, String> {
         "jass_dialect": jass_rs::Dialect::of(s).map(|d| d.name()),
     });
     Ok(json!({
+        // Of the program answering: an older one than its sources is seen by it.
+        "wc3": crate::version(),
         "manifest": manifest,
         "root": project.root,
         // Each game folder: which game, its version, whether Test Map runs it.
