@@ -40,6 +40,8 @@ pub fn tools() -> Json {
                 "archive": {"type": "string", "description": "A map (.w3x, .w3m) to read `path` from"},
                 "with": file("Another script to compare with"),
                 "with_archive": {"type": "string", "description": "A map to read `with` from"},
+                "recorded": {"type": "string", "description": "A file of the state `path`'s script left in the game (wc3-run with WC3RUN_STATE=<file> WC3RUN_STATE_SECONDS=<s>: the game's natives, the same objects, calls and globals, its groups' members only those the script put in), used instead of running it here"},
+                "with_recorded": {"type": "string", "description": "A file of the state `with`'s script left in the game, used instead of running it here; without `with`, `path`'s own: the game's state against this host's (what it gets otherwise than the game)"},
                 "project": {"type": "string", "description": "A file or folder of the project whose game's scripts are used (default: the one `path` is in)"},
                 "game": source::game_schema(),
                 "roots": source::roots_schema(),
@@ -265,13 +267,21 @@ fn state_tool(args: &Json) -> Result<Json, String> {
     let seconds = args.get("seconds").and_then(Json::as_f64).unwrap_or(0.0);
     let seats = seats(args)?;
     let game = Game { seconds, chat: chat(args, &seats, seconds)?, seats };
-    let here = state_with(&common, &blizzard, &read_arg(args, "path", "archive")?, &game)?;
+    let recorded = |key: &str| -> Result<Option<jass_state::State>, String> {
+        let Some(p) = args.get(key).and_then(Json::as_str) else { return Ok(None) };
+        let text = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
+        jass_state::State::from_json(&text).map(Some).map_err(|e| format!("{p}: {e}"))
+    };
+    let here = match recorded("recorded")? {
+        Some(s) => s,
+        None => state_with(&common, &blizzard, &read_arg(args, "path", "archive")?, &game)?,
+    };
     let query = args.get("query").and_then(Json::as_str).map(str::to_lowercase);
     let wanted = |n: &str| query.as_ref().is_none_or(|q| n.to_lowercase().contains(q));
     let (offset, limit) = page(args, 50);
     let cut = |l: Vec<Json>| json!({"total": l.len(), "items": l.into_iter().skip(offset).take(limit).collect::<Vec<_>>()});
 
-    if args.get("with").is_none() {
+    if args.get("with").is_none() && args.get("with_recorded").is_none() {
         return Ok(json!({
             "objects": cut(here.objects.iter().filter(|(n, _)| wanted(n)).map(|(n, c)| json!({"name": n, "calls": c})).collect()),
             "world": cut(here.world.iter().filter(|c| wanted(c)).map(|c| json!(c)).collect()),
@@ -280,10 +290,16 @@ fn state_tool(args: &Json) -> Result<Json, String> {
             "pending": here.pending,
         }));
     }
-    let with = read_arg(args, "with", "with_archive")?;
+    // `with`'s script, else `path`'s own (its state recorded in the game).
+    let own = args.get("with").is_none();
+    let with = if own { read_arg(args, "path", "archive")? } else { read_arg(args, "with", "with_archive")? };
     // There's names as here's, where it calls the same otherwise.
-    let map = if args.get("renames").and_then(Json::as_bool).unwrap_or(true) { renames(&text_of(&read_arg(args, "path", "archive")?), &text_of(&with))? } else { HashMap::new() };
-    let there = state_with(&common, &blizzard, &with, &game)?.renamed(&map);
+    let map = if !own && args.get("renames").and_then(Json::as_bool).unwrap_or(true) { renames(&text_of(&read_arg(args, "path", "archive")?), &text_of(&with))? } else { HashMap::new() };
+    let there = match recorded("with_recorded")? {
+        Some(s) => s,
+        None => state_with(&common, &blizzard, &with, &game)?,
+    }
+    .renamed(&map);
     let keep = args.get("machinery").and_then(Json::as_bool).unwrap_or(false);
     let fams = families(&[&text_of(&read_arg(args, "path", "archive")?), &text_of(&with)]);
     let c = compare(&here, &there, keep, &fams);

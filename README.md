@@ -566,4 +566,7 @@ another site.
   `players` (`seats`), `chat` (`chat`, checked: a user in `players`, `at`
   within `seconds`), `with` compared (`renames` unless `renames: false`,
   `families` of both texts, machinery left out unless `machinery`),
-  paged by `offset`/`limit`, filtered by `query`.
+  paged by `offset`/`limit`, filtered by `query`. `recorded` /
+  `with_recorded`: a state the game left (wc3-run's `WC3RUN_STATE` file,
+  `tests/state.sh`) instead of running the script here; `with_recorded`
+  without `with` compares `path`'s host state with its game's.
