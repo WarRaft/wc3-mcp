@@ -36,7 +36,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_rename` `jass_build` `jass_natives`; `code_definition` `code_references` `code_symbols` |
-  | `script.rs` | `jass_tree` `jass_state` |
+  | `script.rs` | `jass_tree` `jass_state` (over the crate jass-state) |
   | `warraft.rs` | `warraft_upload`, `asset_add` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
 
@@ -547,7 +547,7 @@ what the object data and the code name it by. `project_build` and `test_map` dow
 lacking first (`fetch`; nothing lacking: no network). `WARRAFT_URL`:
 another site.
 
-### Reference: a script taken apart and run (`script.rs`)
+### Reference: a script taken apart and run (`script.rs`, over jass-state)
 
 - **`jass_tree`:** a JASS file's functions (a map's `war3map.j` read
   as strict JASS, the game's: `this` a name; another file by its header): calls (the file's own, `api`
@@ -560,117 +560,10 @@ another site.
   `set <local> = null` and `= null` initializers out unless `nulls`.
   `with`: two files' functions the same / changed / moved / only in one;
   `function` with it: both trees and a line diff.
-- **`jass_state`:** `wc3_build::bytecode::strict` of common.j, Blizzard.j
-  and the script, run on jass-vm (globals, `config`, `main`, then
-  `seconds` of the game's time) with `Virtual`, a host with no game: an
-  object per native that makes one, named at the end by the global
-  holding it, else by the call that made it (objects inside by their
-  names), the same names told apart by what was done to them (`#1`,
-  `#2`), so order and handle numbers never matter; a call goes on its
-  first object, else on nothing (`world`). Natives that read (`Get*`,
-  `Convert*`, `Is*`, `Player` ...) give one object per call; numbers and
-  strings worked out (`StringHash` the game's: jass-rs `string_hash`),
-  `GetRandom*` the lowest, the rest zero.
-  - **Hashtables** keep values by table, parent and child key, and kind
-    (integer, real, boolean, string, handle apart, as the game: `LoadInteger`
-    after `SaveReal` gives 0): `Save*`, `Load*`, `HaveSaved*`,
-    `RemoveSaved*`, `FlushChildHashtable`, `FlushParentHashtable`. A save
-    is also a call on the table (its state).
-  - **The map:** units, destructables, items (type, owner, place,
-    facing, alive; `CreateUnit*`, `Kill*`, `Remove*`, `SetUnitX` ...),
-    locations, rects (`GetWorldBounds` everything: the bounds aren't
-    known). Enumerations find them (`GroupEnumUnitsOfPlayer`, `...InRect`,
-    `...InRange(OfLoc)`, `...Counted`, `EnumDestructablesInRect`,
-    `EnumItemsInRect`; filters run, the group emptied first) in the
-    order of their places (x, y, type), never of their making: a build
-    may make them in another order. A unit's life 100 alive, 0 dead; of
-    its types only dead is known.
-  - **Groups and forces** keep members (`ForGroup`, `ForForce`,
-    `FirstOfGroup` ...); their calls and letting temporaries go
-    (`DestroyGroup`, `RemoveLocation` ...) and enumerations' calls aren't
-    the state (`bookkeeping`): a group a map's global holds (not
-    Blizzard.j's `bj_`) shows its members at the end.
-  - **Time:** a queue by time, then order: timers (`TimerStart`, pause,
-    resume, elapsed, remaining, `GetExpiredTimer`), triggers' timer
-    events (`TriggerRegisterTimerEvent`, `...ExpireEvent`), threads
-    waking from `TriggerSleepAction`; triggers fired by events run their
-    conditions, then actions, unless disabled (`GetTriggeringTrigger`).
-    `pending`: what's still to come. 2,000,000 events at most.
-  - **Deaths and regions:** triggers registered for a unit's death
-    (`TriggerRegisterUnitEvent` with `EVENT_UNIT_DEATH`), a player's
-    units' (`TriggerRegisterPlayerUnitEvent` with
-    `EVENT_PLAYER_UNIT_DEATH`, its filter run), a widget's
-    (`TriggerRegisterDeathEvent`: a destructable's, the item tables'), a
-    region entered or left (`TriggerRegisterEnterRegion`, `...Leave...`;
-    regions of rects and 32-cells: `RegionAddRect`, `RegionAddCell` ...).
-    A death is `KillUnit`, `KillDestructable` or life set to 0
-    (`SetUnitState` of `UNIT_STATE_LIFE`, `SetWidgetLife`,
-    `SetDestructableLife`), once; entering is a unit made inside or
-    moved over the edge (`SetUnitPosition`, `SetUnitX` ...). They fire in
-    the order registered, after the call that caused them, with their
-    responses (`GetTriggerUnit`, `GetDyingUnit`, `GetEnteringUnit`,
-    `GetLeavingUnit`, `GetTriggerWidget`, `GetTriggerDestructable`,
-    `GetTriggeringRegion`, `GetTriggerPlayer`, `GetTriggerEventId`;
-    null outside an event, `GetKillingUnit` always: nothing here kills).
-  - **Players** (`players`, [`Seat`]: a number is a user named
-    `Player N`, or `{id, name, computer}`): theirs are `PLAYING`
-    (`GetPlayerSlotState`, the object `ConvertPlayerSlotState(1)` gives),
-    a user's or a computer's (`GetPlayerController`), named so
-    (`GetPlayerName`); `GetLocalPlayer` is the first user (player 0 with
-    none). Every other slot is `EMPTY`, a user's. None by default.
-  - **Chat** (`chat`, [`Said`]: `{at, player, text}`, a user in
-    `players`, `at` within `seconds`): queued after main (after what main
-    set up for that time, in the order given); each message fires its
-    player's `TriggerRegisterPlayerChatEvent`s it matches (exact: the
-    whole message, else a part; the case ignored; `""` any), in the order
-    registered, with `GetTriggerPlayer`, `GetEventPlayerChatString` (what
-    was typed), `GetEventPlayerChatStringMatched` (what it matched) and
-    `GetTriggerEventId` `ConvertPlayerEvent(96)`; `""` outside one. The
-    case ignored is the community's word, not checked in Game.dll yet.
-  - **Not modelled:** the other events of the game (a player leaves, a
-    unit is attacked, casts, picks an item), orders, abilities.
-  - **`with`, compared** (`compare`): first the names `with` has for
-    what `path` names otherwise (`renames`: two builds' private names,
-    `Lib__x` / `Lib_x`), paired by the functions whose `anonymize=all`
-    trees are the same (a function of the same name in both, or the one
-    function of its tree among those in one script only, or among those
-    of one tree the one named alike but for underscores), their trees'
-    `G`/`F` names by place, each with the one it's paired with most, both
-    ways, never a name both declare; in rounds (a pair found tells the
-    functions it names apart) till nothing new; last, of the names left,
-    one alike but for underscores, the only one so on each side (a
-    constant no paired function reads). `with`'s state is said with those
-    names (outside strings, and a string that's a name whole).
-    Objects made alike (`X #1`, `X #2`) are paired by their calls with the
-    numbers taken out, whatever their numbers, the rest by order (other
-    calls), and globals holding them compared through that pairing. A
-    build's machinery (`machinery`: JassHelper's `si__`, `st__`, `sa__`,
-    `f__`, `jasshelper__`, wc3-build's `wcb__`; globals, the objects
-    they hold and those made of its functions, `Condition(function
-    sa__S_m)`) is left out unless asked; struct instances are paired
-    (`pair_instances`): families from the scripts (`families`: each
-    `s__S_deallocate` and the free list `si__R_V` it reads or sets; an
-    array member's array, `s__S_f[x * k + ...]`, not an instance's own),
-    each live instance (`si__R_V[i]` -1, up to `si__R_I`) a record of its
-    fields `s__S_f[i]` (not its type: builds number types otherwise);
-    records aligned in making order (Myers' diff), first by what isn't an
-    integer, then by all with there's instances said as here's, those
-    left between paired by what isn't an integer (a counter differs after
-    one made in one only); which family a field's or global's integers are
-    is voted (the family whose pairing says more than half of those that
-    differ), in rounds till nothing changes. `instances` gives each
-    family's counts, how many paired are renumbered, those in one only;
-    globals compare there's under here's numbers. `renames: false` compares the
-    names as they are.
-- **Found with it (2026-12-15), Diablo III beta, World Editor's
-  `war3map.j` against wc3-build's:** the same 17,058 objects, world
-  calls and globals after 10 minutes of the game's time (units
-  enumerated, timers run), but for: 11 units' facing in the
-  third decimal (`269.642` World Editor, `269.643` ours; over the 108
-  Blizzard maps 1.5% of facings, always a value on the half: World Editor
-  prints from its own degrees, not from the `.doo`'s radians, and no
-  formula of the radians gives its digits); 12 `ForGroupBJ` of a new group
-  lowered to a `FirstOfGroup` loop with the group destroyed (the build's
-  leak fix), 4 globals of its own for the same in destructable
-  enumerations.
-
+- **`jass_state`:** the tool over [jass-state](../jass-state) (its
+  README says what the host does and how two states are compared): the
+  game's `common.j` and `Blizzard.j` from the project (`game_scripts`),
+  `players` (`seats`), `chat` (`chat`, checked: a user in `players`, `at`
+  within `seconds`), `with` compared (`renames` unless `renames: false`,
+  `families` of both texts, machinery left out unless `machinery`),
+  paged by `offset`/`limit`, filtered by `query`.
