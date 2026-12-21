@@ -28,12 +28,12 @@ pub fn tools() -> Value {
         },
         {
             "name": "casc_read",
-            "description": "One file of a Reforged install's CASC storage by its name (any case, \\ or /): text as text (from `offset`, at most 200,000 bytes at once), anything else as its size and the hex of up to 256 bytes; with `out`, written to that file on disk.",
+            "description": "One file of a Reforged install's CASC storage by its name (any case, \\ or /): text as text (from `offset`, at most 200,000 bytes at once), anything else as its size and the hex of up to 256 bytes; with `to`, written to that file on disk.",
             "inputSchema": {"type": "object", "properties": {
                 "game": game,
                 "name": {"type": "string"},
                 "offset": {"type": "integer", "minimum": 0},
-                "out": {"type": "string", "description": "A file on disk to write it to"},
+                "to": {"type": "string", "description": "A file on disk to write it to"},
             }, "required": ["game", "name"]},
         },
     ])
@@ -79,7 +79,7 @@ fn list(s: &casc_rs::Storage, args: &Value) -> Value {
 fn read(s: &casc_rs::Storage, args: &Value) -> Result<Value, String> {
     let name = args.get("name").and_then(Value::as_str).ok_or("`name` is missing")?;
     let data = s.read(name).map_err(|e| e.to_string())?;
-    if let Some(out) = args.get("out").and_then(Value::as_str) {
+    if let Some(out) = args.get("to").and_then(Value::as_str) {
         std::fs::write(out, &data).map_err(|e| format!("{out}: {e}"))?;
         return Ok(json!({"name": name, "size": data.len(), "written": out}));
     }

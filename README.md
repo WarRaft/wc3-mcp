@@ -55,6 +55,13 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   `isError` and the reason, so the model reads what went wrong.
 - **Writing is to files on disk only** (reading also from inside an
   archive: `path` the name inside, `archive` the archive).
+- **Parameters are named alike in every tool:** `path` what the tool
+  works on (a file, a folder, a project; an `mpq_*`'s archive, a
+  `map_*`'s map, a `trg_*`'s trigger file), `archive` the map it's read
+  from, `name`/`names` a file inside an archive, `dir` a folder beside it
+  (written into or read), `to` where the result is written, `project`
+  the project whose settings it uses; `file` only for one file of a
+  project `path` names (`code_*`), or one on disk to put in (`mpq_add`).
 - **Rows and columns count from 1.**
 - **Code tools use the editor's project model** (one truth: the same
   diagnostics, rename, format as the editor). A model asks for a rename
@@ -286,7 +293,7 @@ per step.
 | Tool | What it does |
 |------|------|
 | `wai_text` | a `.wai` (a map's `war3map.wai`) as text: BNI, `[wai]`, then `[condition]` (a test as a trigger's line), `[build]`, `[harvest]`, `[target]`, `[group]`, `[player]`; its functions read with the layers' `UI\TriggerData.txt` and `UI\AIEditorData.txt` |
-| `wai_script` | the AI script (`.ai`) World Editor's AI Editor exports of a `.wai`, made as it makes it (`wai_rs::script`: byte for byte as World Editor 1.26's exports but the date, UTC here); written to `out`, else given |
+| `wai_script` | the AI script (`.ai`) World Editor's AI Editor exports of a `.wai`, made as it makes it (`wai_rs::script`: byte for byte as World Editor 1.26's exports but the date, UTC here); written to `to`, else given |
 | `wai_write` | that text written back as a `.wai` (a new one too), checked first |
 
 ## Reference: Map info
@@ -452,7 +459,7 @@ what VS Code shows.
 | `jass_split` | a script split into files by what its parts are (`wc3_server::split`): the plan, written with `write`, the script removed with `remove`; nothing written if a line would be lost |
 | `code_format` | a file formatted as the editor does (JASS and vJASS in the project's dialect, Zinc, AngelScript): each line moved to its level, none added or removed; written back, or with `dry_run` the lines shown; `indent`, a range of lines |
 | `jass_rename`  | renames a symbol of a project's code everywhere it means it, as the editor's rename does (the wc3-rs server's `rename`, in process): every file of the project, a map's custom script (`war3map.wct`, written back as its bytes) and scripts inside maps too (not a map's `war3map.j`: an earlier build's, strict JASS, apart), scopes and shadowing respected; refused with the reason and nothing written (a native or the game's, declared nowhere, a member of several structs, a bad or taken name, a map that can't be written, a file that isn't UTF-8; a trigger's `InitTrig_`: the trigger is renamed instead); a map's `war3map.j` is renamed in alone (a hotfix: a name only there, or `file` naming it), never along with the project's code, its copy of a source's name staying till the next build; `file`/`line` pick a declaration when several have the name; `renames`: many at once in one reading, all or none; `warnings`: a computed `ExecuteFunc` that may call an old name, strings left; `dry_run` |
-| `jass_build`   | builds JASS files (or a folder's) into one script the game reads, with `wc3-build`: this toolchain's JASS made the game's, `main` and `config` merged, globals and functions sorted (a cycle through `TriggerEvaluate`), locals to the top; with `uglify`, shorter names (everything the game doesn't need as it is renamed `a`, `b` ...); written to `out` or given back; errors with their file and line |
+| `jass_build`   | builds JASS files (or a folder's) into one script the game reads, with `wc3-build`: this toolchain's JASS made the game's, `main` and `config` merged, globals and functions sorted (a cycle through `TriggerEvaluate`), locals to the top; with `uglify`, shorter names (everything the game doesn't need as it is renamed `a`, `b` ...); written to `to` or given back; errors with their file and line |
 | `jass_natives` | what the game's scripts declare as a project sees them (`common.j`, `Blizzard.j`, `common.ai` through its `game=` and roots, the last found winning: UjAPI's `common.j` over the game's): natives, functions, globals, each with its declaration, script, line and the comment above it; by a part of the name (the exact name first) or of the comment, by kind or script |
 | `code_definition` | where a name is declared, as Go to Definition finds it (the wc3-rs server's `index`, in process: scopes, shadowing, members, namespaces): each declaration's file, line, column, kind, namespace, its line of code and the comment above it; a native or a `Blizzard.j` function too (`game`). By `name` (`file`/`line` pick the declaration when several symbols have it: a global and a local, members of two structs), or by a place (`file`, `line`, `col`): what that very name there means |
 | `code_references` | every place a symbol is used, its declarations among them, as Find All References finds them (by meaning, not text), with its line of code, counted by file; a native's uses in the project (the game's scripts' with `game`); a name declared more than once and matched by its name (a struct's member: what a value's struct is isn't known) says so; paged |
@@ -485,7 +492,7 @@ at a time; changes are made to the file as to any text.
 | `txt2_check`   | blocks without their closing line, closings without an opening, with line and column |
 | `txt2_outline` | the parts with their first and last lines: headings, spoilers and their titles, quotes, layouts and columns, code, tables, lists, images, galleries, polls, tiles; nested as in the text |
 | `txt2_get`     | one part's source, by title (exact, else the first containing it) or by the line it starts at; a heading's part runs to the next heading of its level |
-| `txt2_html`    | the HTML the editor's preview shows: a fragment, or a whole page (`page`), answered or written to `out` |
+| `txt2_html`    | the HTML the editor's preview shows: a fragment, or a whole page (`page`), answered or written to `to` |
 
 ## Reference: Models
 

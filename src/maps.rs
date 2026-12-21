@@ -25,10 +25,10 @@ pub fn tools() -> Value {
             "name": "project_new",
             "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]) and root/, its root (map_new makes a map's files there). With `map` (a .w3x/.w3m in the folder): the map as it was kept in .backup/, the project's own copy map.w3x (map.w3m) the lowest root, root/ over it (map_to_folder takes its files out into root/). .gitignore made or the lines it lacks added: .DS_Store, build/, .wc3/, wc3.local.bni; with a map .backup/, and map.w3x itself over 90 MB. A folder that's a project already, a map in .backup/, a game folder that isn't one: errors.",
             "inputSchema": {"type": "object", "properties": {
-                "folder": {"type": "string", "description": "The project's folder (made when missing)"},
+                "path": {"type": "string", "description": "The project's folder (made when missing)"},
                 "game": {"type": "string", "description": "The game's folder (Warcraft III 1.26, a Reforged install, UjAPI: War3.mpq, War3x.mpq, War3Patch.mpq or .build.info in it); left out, a comment says where it goes"},
                 "map": {"type": "string", "description": "A map in the folder to make the project of"},
-            }, "required": ["folder"]},
+            }, "required": ["path"]},
         },
         {
             "name": "map_new",
@@ -45,25 +45,25 @@ pub fn tools() -> Value {
         {
             "name": "map_info",
             "description": "A map's HM3W header (the name, flags and player count the game's lobby shows: the game doesn't read war3map.w3i for them) and how many of its files have a name and how many don't (a protected map's).",
-            "inputSchema": {"type": "object", "properties": {"map": {"type": "string", "description": "The .w3x / .w3m"}}, "required": ["map"]},
+            "inputSchema": {"type": "object", "properties": {"path": {"type": "string", "description": "The .w3x / .w3m"}}, "required": ["path"]},
         },
         {
             "name": "map_names",
             "description": "Finds the names of a map's files again (a protected map's: storm-rs's names, as the extension's Restore (listfile)): what the map's files name (scripts, object data, models' textures ...), the game's and the project's layers' names; `deep` tries every string of the map with every extension too (slower). Lists what it found and how many are still nameless; `write` makes its (listfile) every name.",
             "inputSchema": {"type": "object", "properties": {
-                "map": {"type": "string", "description": "The .w3x / .w3m"},
+                "path": {"type": "string", "description": "The .w3x / .w3m"},
                 "deep": {"type": "boolean"},
                 "write": {"type": "boolean", "description": "The (listfile) written with them"},
-            }, "required": ["map"]},
+            }, "required": ["path"]},
         },
         {
             "name": "map_to_folder",
             "description": "Writes a map's named files into a folder (default: beside it, its name without the extension), as the extension's Convert Map to Folder: a map as files, for version control. The project's [map] root= the folder in the map's place; with every file named, the map's own root= line gone (the map can be deleted), else the map kept under the folder for its nameless files. A folder with files only with `overwrite`.",
             "inputSchema": {"type": "object", "properties": {
-                "map": {"type": "string", "description": "The .w3x / .w3m"},
-                "folder": {"type": "string"},
+                "path": {"type": "string", "description": "The .w3x / .w3m"},
+                "dir": {"type": "string"},
                 "overwrite": {"type": "boolean"},
-            }, "required": ["map"]},
+            }, "required": ["path"]},
         },
         {
             "name": "map_check_we",
@@ -141,7 +141,7 @@ fn ignore(project: &Path, lines: &[String]) -> std::io::Result<()> {
 }
 
 fn project_new(args: &Value) -> Result<Value, String> {
-    let folder = PathBuf::from(crate::source::arg_str(args, "folder")?);
+    let folder = PathBuf::from(crate::source::arg_str(args, "path")?);
     let manifest_file = folder.join(wc3_server::project::MANIFEST);
     if manifest_file.exists() {
         return Err(format!("{} is a project already", folder.display()));
@@ -237,12 +237,12 @@ fn fs_json(r: Result<Vec<u8>, wc3_server::mapfs::FsError>) -> Result<Value, Stri
 }
 
 fn map_info(args: &Value) -> Result<Value, String> {
-    let map = crate::source::arg_str(args, "map")?;
+    let map = crate::source::arg_str(args, "path")?;
     fs_json(wc3_server::mapfs::MapFs::default().info(Path::new(map)))
 }
 
 fn map_names(args: &Value) -> Result<Value, String> {
-    let map = crate::source::arg_str(args, "map")?;
+    let map = crate::source::arg_str(args, "path")?;
     let flag = |k: &str| args.get(k).and_then(Value::as_bool).unwrap_or(false);
     fs_json(wc3_server::mapfs::MapFs::default().restore_names(Path::new(map), flag("write"), flag("deep")))
 }
@@ -272,11 +272,11 @@ fn folder_over(map: &Path) -> Option<PathBuf> {
 }
 
 fn map_to_folder(args: &Value) -> Result<Value, String> {
-    let map = PathBuf::from(crate::source::arg_str(args, "map")?);
+    let map = PathBuf::from(crate::source::arg_str(args, "path")?);
     // Into the folder root over it (root/ made when it has none), else,
     // outside a project, a folder beside it of its name.
     let over = folder_over(&map);
-    let folder = args.get("folder").and_then(Value::as_str).map(PathBuf::from).or_else(|| over.clone()).unwrap_or_else(|| map.with_extension(""));
+    let folder = args.get("dir").and_then(Value::as_str).map(PathBuf::from).or_else(|| over.clone()).unwrap_or_else(|| map.with_extension(""));
     let overwrite = args.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
     let busy = std::fs::read_dir(&folder).map(|mut d| d.next().is_some()).unwrap_or(false);
     if busy && !overwrite {

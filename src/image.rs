@@ -51,7 +51,7 @@ pub fn tools() -> Value {
             "description": "A model's animation recorded as pictures, for previews, as the model viewer's Frames records it: drawn by the WC3 extension in VS Code (open, with the extension: the viewer's own drawing, particles and ribbons and team colour as it shows them), the model opened beside and closed again. The camera fits the model, then turns round it (`camera.yaw` degrees), above it (`camera.pitch`), closer (`camera.zoom` times); `box` the part of the view kept (fractions of it; all of it by default: nothing cut by itself, as effects fly far). An animated WebP with its transparency by default (or PNGs, a sheet, a GIF). Gives back the files and its first frame.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The .mdx or .mdl on disk"},
-                "out": {"type": "string", "description": "The folder to write into (default: the model's)"},
+                "dir": {"type": "string", "description": "The folder to write into (default: the model's)"},
                 "sequence": {"description": "The animation: its name (Stand, Attack - 1; the first starting with it), or its index (default Stand)"},
                 "format": {"type": "string", "enum": ["webp", "png", "sheet", "gif"]},
                 "fps": {"type": "integer", "minimum": 1, "maximum": 60, "description": "Frames a second (default 15)"},
@@ -665,7 +665,7 @@ fn frames(args: &Value) -> Result<Value, String> {
     let mut request = args.clone();
     request["op"] = json!("frames");
     request["path"] = json!(abs);
-    if let Some(out) = args.get("out").and_then(Value::as_str) {
+    if let Some(out) = args.get("dir").and_then(Value::as_str) {
         std::fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
         request["out"] = json!(std::fs::canonicalize(out).map_err(|e| e.to_string())?);
     }

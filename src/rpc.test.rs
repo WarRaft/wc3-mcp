@@ -85,8 +85,8 @@ fn short_descriptions_and_help() {
 
 #[test]
 fn unknown_parameters_refused_with_the_right_one() {
-    let r = call_tool("mpq_list", json!({"path": "/x.w3x"}));
+    let r = call_tool("mpq_list", json!({"archive": "/x.w3x"}));
     assert_eq!(r["isError"], true);
     let text = r["content"][0]["text"].as_str().unwrap();
-    assert!(text.contains("`path` (`archive`?)"), "{text}");
+    assert!(text.contains("`archive` (`path`?)"), "{text}");
 }

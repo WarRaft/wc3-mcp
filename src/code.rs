@@ -42,7 +42,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "code_fix",
-            "description": "Fixes a JASS file as the editor's Fix button does: everything that has one meaning only, each fix proved by reading the code again to the same program (an empty else, parentheses that group nothing, a value set to a local that nothing reads and an unused local, when what they set does at most @effect read (the natives' @pure/@effect tags, the map's functions worked out from their code); in any file but strict JASS also style: call, set, local, takes nothing, returns nothing, which this tool leaves unless asked: `exclude: []` or `only: [\"style\"]`). A source is fixed with the code it goes with (every JASS file of the project it sees); a map's war3map.j alone, kept strict JASS. The project's [fix] turns fixes off (all on), and a fix whose lint rule is on (implicit-keyword ...) isn't made; `only` and `exclude` choose for one call. The project's folder: every source of it. Written back unless `dry_run`; how many places each fix changed, per file, and with `dry_run` the changes as a unified diff.",
+            "description": "Fixes a JASS file as the editor's Fix button does: everything that has one meaning only, each fix proved by reading the code again to the same program, every comment kept (an empty else, parentheses that group nothing, a value set to a local that nothing reads and an unused local, when what they set does at most @effect read (the natives' @pure/@effect tags, the map's functions worked out from their code); in any file but strict JASS also style: call, set, local, takes nothing, returns nothing, which this tool leaves unless asked: `exclude: []` or `only: [\"style\"]`). A source is fixed with the code it goes with (every JASS file of the project it sees); a map's war3map.j alone, kept strict JASS. The project's [fix] turns fixes off (all on), and a fix whose lint rule is on (implicit-keyword ...) isn't made; `only` and `exclude` choose for one call. The project's folder: every source of it. Written back unless `dry_run`; how many places each fix changed, per file, and with `dry_run` the changes as a unified diff.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The JASS file (.j .ai; its project, the nearest wc3.bni above it), or the project's folder or wc3.bni: all its sources"},
                 "only": {"type": "array", "items": {"type": "string"}, "description": "These fixes only, though [fix] turns them off: life-405, wrapper-call, unused-function ... (a wrong name is answered with the list); `style` is redundant-call, -set, -local, -nothing, -globals: the ones that only write the code shorter, in jass-vm's way"},
@@ -53,7 +53,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "code_merge",
-            "description": "A deprotected map's script (war3map.j moved into the project's code, a non-strict file) has what a build makes again of the map's files written into its main and config (a protected map's World Editor functions inlined): this merges them back. `show`: two texts, as the editor's Merge button shows them: `left` the file's main and config with what they call of World Editor's (InitCustomTeams, CreateAllUnits, InitGlobals, InitTrig_* ...) put in, `right` main and config as World Editor's script would have them (the build's, made of the map's roots, and the file's own World Editor functions the build doesn't make, called in World Editor's order), put in the same way, so they compare line by line whatever the calls' order; `same` the left's lines (from 1) the right has too: duplicates to take out; `kept` the rest of the left's lines with their text. `apply`: the file with `left` put back (default: the left without every `same` line): its main, config and the functions the build makes taken out, the file's own World Editor functions whose lines were all taken out of main called again at its top, functions and globals added in `left` kept. Written back unless `dry_run`.",
+            "description": "A deprotected map's script (war3map.j moved into the project's code, a non-strict file) has what a build makes again of the map's files written into its main and config (a protected map's World Editor functions inlined): this merges them back. `show`: two texts, as the editor's Merge button shows them: `left` the file's main and config with what they call of World Editor's (InitCustomTeams, CreateAllUnits, InitGlobals, InitTrig_* ...) put in, `right` main and config as World Editor's script would have them (the build's, made of the map's roots, and the file's own World Editor functions the build doesn't make, called in World Editor's order), put in the same way, so they compare line by line whatever the calls' order; `same` the left's lines (from 1) the right has too: duplicates to take out; `kept` the rest of the left's lines with their text. `apply`: the file with `left` put back (default: the left without every `same` line): its main, config and the functions the build makes taken out, the file's own World Editor functions whose lines were all taken out of main called again at its top, functions and globals added in `left` kept; `lost_comments` the comments of the lines taken out (to look at). Written back unless `dry_run`.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The JASS file with main and config (its project, the nearest wc3.bni above it, needs a map root=)"},
                 "action": {"type": "string", "enum": ["show", "apply"], "description": "show (default) or apply"},
@@ -87,7 +87,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "code_move",
-            "description": "Moves a function or a global of a project's code into another file of it (made when it isn't there), its name and every use as they were: a function with the comment lines right above it, put at the file's end; a global into the file's globals block (one made at its top when it has none). Only from a file's top: one in a library or scope stays (moved out, what sees it would change). The file's line endings kept; both files read again after, and nothing written if either wouldn't parse; a file it leaves empty stays (`emptied`). `dry_run`: the two files' changes as a diff.",
+            "description": "Moves a function or a global of a project's code into another file of it (made when it isn't there), its name and every use as they were: a function with the comment lines right above it, put at the file's end; a global into the file's globals block (one made at its top when it has none). Only from a file's top: one in a library or scope stays (moved out, what sees it would change). The file's line endings kept; both files read again after, and nothing written if either wouldn't parse or a comment would be lost; a file it leaves empty stays (`emptied`). `dry_run`: the two files' changes as a diff.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
                 "name": {"type": "string", "description": "The function or global"},
@@ -117,11 +117,11 @@ pub fn tools() -> Value {
         },
         {
             "name": "jass_build",
-            "description": "Builds JASS files into one script the game reads (wc3-build), JassHelper's preprocessor run over them all first (textmacro/runtextmacro, novjass, import beside the file): this toolchain's JASS (set, call, local, takes nothing returns nothing left out; locals anywhere; globals at the top level; any number of main and config) made the game's: main and config merged, globals into globals and sorted, functions sorted so none calls one below it (a cycle goes through TriggerEvaluate, as JassHelper's .evaluate), locals to the top. Give the files (in their order) or a folder (its .j files, sorted by name); the script is written to `out`, or given back. Errors with their file and line.",
+            "description": "Builds JASS files into one script the game reads (wc3-build), JassHelper's preprocessor run over them all first (textmacro/runtextmacro, novjass, import beside the file): this toolchain's JASS (set, call, local, takes nothing returns nothing left out; locals anywhere; globals at the top level; any number of main and config) made the game's: main and config merged, globals into globals and sorted, functions sorted so none calls one below it (a cycle goes through TriggerEvaluate, as JassHelper's .evaluate), locals to the top. Give the files (in their order) or a folder (its .j files, sorted by name); the script is written to `to`, or given back. Errors with their file and line.",
             "inputSchema": {"type": "object", "properties": {
                 "files": {"type": "array", "items": {"type": "string"}, "description": "JASS files, in the order their main and config parts run"},
                 "dir": {"type": "string", "description": "A folder: its .j files, sorted by name, in place of `files`"},
-                "out": {"type": "string", "description": "Where to write the script; given back when left out"},
+                "to": {"type": "string", "description": "Where to write the script; given back when left out"},
                 "uglify": {"type": "boolean", "description": "Shorter names: everything the game doesn't need as it is (the map's functions but main and config, globals, types, locals, parameters) renamed a, b ... a1, the most used the shortest; names in ExecuteFunc(\"F\") and TriggerRegisterVariableEvent literals with them (default false)"},
                 "inline": {"type": "boolean", "description": "As JassHelper inlines: a one-line function's calls are what its line does, where nothing can change (each parameter read once, in order, calls after them) (default false)"},
                 "dead_code": {"type": "boolean", "description": "The functions and globals nothing reachable from main and config uses left out (default false)"},
@@ -518,10 +518,32 @@ fn merge(args: &Value) -> Result<Value, String> {
                 }
                 out
             };
-            Ok(json!({"lines_before": before.lines().count(), "lines_after": text.lines().count(), "main_and_config": funcs.join("\n"), "written": !dry_run}))
+            // Comments of the lines taken out (World Editor's own, as a rule): said, to be looked at.
+            let lost = lost_comments(&before, &text);
+            Ok(json!({"lines_before": before.lines().count(), "lines_after": text.lines().count(), "main_and_config": funcs.join("\n"), "lost_comments": lost, "written": !dry_run}))
         }
         other => Err(format!("action {other}: show or apply")),
     }
+}
+
+/// The comments `before` has that `after` hasn't (each as often as it's
+/// missing), by their words: what an operation moving lines dropped.
+fn lost_comments(before: &str, after: &str) -> Vec<String> {
+    let dialect = jass_rs::lexer::Dialect::VJass;
+    let mut left: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for c in jass_rs::lexer::Lexer::comments(after, dialect) {
+        *left.entry(c).or_default() += 1;
+    }
+    jass_rs::lexer::Lexer::comments(before, dialect)
+        .into_iter()
+        .filter(|c| match left.get_mut(c) {
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                false
+            }
+            _ => true,
+        })
+        .collect()
 }
 
 /// Lines (0-based) as runs from 1: `[[from, to] ...]`.
@@ -1232,6 +1254,10 @@ fn move_symbol(args: &Value) -> Result<Value, String> {
             None => format!("globals{nl}{line}endglobals{nl}{target}"),
         }
     };
+    let lost = lost_comments(&format!("{src}\n{target}"), &format!("{left}\n{into}"));
+    if !lost.is_empty() {
+        return Err(format!("nothing moved: comments would be lost: {}", lost.join(" | ")));
+    }
     for (what, text) in [(&from, &left), (&to, &into)] {
         if let Err(e) = jass_rs::parse_with(text, dialect) {
             return Err(format!("nothing moved: {} wouldn't parse ({}:{}: {})", relative(&root, &what.to_string_lossy()), e.line, e.col, e.message));
@@ -1312,10 +1338,10 @@ fn build(args: &Value) -> Result<Value, String> {
             let errors: Vec<Value> = errors.iter().map(|e| json!({"file": e.origin.file, "line": e.origin.line, "message": e.message})).collect();
             Ok(json!({"built": false, "errors": errors}))
         }
-        Ok(wc3_build::jass::Built { script, notes, .. }) => match args.get("out").and_then(Value::as_str) {
+        Ok(wc3_build::jass::Built { script, notes, .. }) => match args.get("to").and_then(Value::as_str) {
             Some(out) => {
                 std::fs::write(out, &script).map_err(|e| format!("{out}: {e}"))?;
-                Ok(json!({"built": true, "files": paths.len(), "lines": parser_rs::lines::lines(&script).count(), "bytes": script.len(), "notes": notes, "out": out}))
+                Ok(json!({"built": true, "files": paths.len(), "lines": parser_rs::lines::lines(&script).count(), "bytes": script.len(), "notes": notes, "to": out}))
             }
             None => Ok(json!({"built": true, "files": paths.len(), "lines": parser_rs::lines::lines(&script).count(), "bytes": script.len(), "notes": notes, "script": script})),
         },

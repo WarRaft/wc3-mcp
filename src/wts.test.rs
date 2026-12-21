@@ -28,7 +28,7 @@ fn list_get_resolve_lint() {
         run("wts_list", json!({"path": path, "contains": "h000"})).unwrap()["total"],
         1
     );
-    let got = run("wts_get", json!({"path": path, "ids": [2, 9]})).unwrap();
+    let got = run("wts_get", json!({"path": path, "numbers": [2, 9]})).unwrap();
     assert_eq!(got["strings"][0]["text"], "A |cffffcc00holy|r warrior.");
     assert_eq!(got["strings"][1], json!({"id": 9, "missing": true}));
     assert_eq!(

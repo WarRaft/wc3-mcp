@@ -36,7 +36,7 @@ fn archive(dir: &Path, listfile: bool) -> String {
 fn info_and_list() {
     let dir = temp("list");
     let a = archive(&dir, true);
-    let info = run("mpq_info", json!({"archive": a})).unwrap();
+    let info = run("mpq_info", json!({"path": a})).unwrap();
     assert_eq!(
         (
             info["files"].clone(),
@@ -45,11 +45,11 @@ fn info_and_list() {
         ),
         (json!(4), json!(4), json!(true))
     );
-    let list = run("mpq_list", json!({"archive": a, "masks": ["war3map.*"]})).unwrap();
+    let list = run("mpq_list", json!({"path": a, "masks": ["war3map.*"]})).unwrap();
     assert_eq!(list["total"], 2);
     assert_eq!(list["files"][0]["name"], "war3map.j");
     assert_eq!(list["files"][0]["flags"], json!(["compress"]));
-    let page = run("mpq_list", json!({"archive": a, "offset": 1, "limit": 1})).unwrap();
+    let page = run("mpq_list", json!({"path": a, "offset": 1, "limit": 1})).unwrap();
     assert_eq!(
         (
             page["total"].clone(),
@@ -58,7 +58,7 @@ fn info_and_list() {
         (json!(4), 1)
     );
     assert!(
-        run("mpq_info", json!({"archive": "/nonexistent.w3x"}))
+        run("mpq_info", json!({"path": "/nonexistent.w3x"}))
             .unwrap_err()
             .starts_with("/nonexistent.w3x: ")
     );
@@ -70,14 +70,14 @@ fn info_and_list() {
 fn unnamed_files_and_listfiles() {
     let dir = temp("unnamed");
     let a = archive(&dir, false);
-    let list = run("mpq_list", json!({"archive": a})).unwrap();
+    let list = run("mpq_list", json!({"path": a})).unwrap();
     assert_eq!(
         (list["total"].clone(), list["unnamed"].clone()),
         (json!(0), json!(3))
     );
     let names = dir.join("names.txt");
     std::fs::write(&names, "war3map.j\r\nUnits\\UnitBalance.slk\n").unwrap();
-    let list = run("mpq_list", json!({"archive": a, "listfiles": [names]})).unwrap();
+    let list = run("mpq_list", json!({"path": a, "listfiles": [names]})).unwrap();
     assert_eq!(
         (list["total"].clone(), list["unnamed"].clone()),
         (json!(2), json!(1))
@@ -88,19 +88,19 @@ fn unnamed_files_and_listfiles() {
 fn read_text_and_binary() {
     let dir = temp("read");
     let a = archive(&dir, true);
-    let j = run("mpq_read", json!({"archive": a, "name": "war3map.j"})).unwrap();
+    let j = run("mpq_read", json!({"path": a, "name": "war3map.j"})).unwrap();
     assert!(j["text"].as_str().unwrap().starts_with("function main"));
     assert_eq!(j["more"], false);
     let part = run(
         "mpq_read",
-        json!({"archive": a, "name": "war3map.j", "offset": 9, "length": 4}),
+        json!({"path": a, "name": "war3map.j", "offset": 9, "length": 4}),
     )
     .unwrap();
     assert_eq!(
         (part["text"].clone(), part["more"].clone()),
         (json!("main"), json!(true))
     );
-    let bin = run("mpq_read", json!({"archive": a, "name": "war3map.w3e"})).unwrap();
+    let bin = run("mpq_read", json!({"path": a, "name": "war3map.w3e"})).unwrap();
     assert_eq!(
         (
             bin["binary"].clone(),
@@ -110,7 +110,7 @@ fn read_text_and_binary() {
         (json!(true), json!(6), json!(["57 33 45 21 00 ff"]))
     );
     assert!(
-        run("mpq_read", json!({"archive": a, "name": "nope.j"}))
+        run("mpq_read", json!({"path": a, "name": "nope.j"}))
             .unwrap_err()
             .ends_with("no nope.j in it")
     );
@@ -123,7 +123,7 @@ fn extract_and_verify() {
     let out = dir.join("out");
     let r = run(
         "mpq_extract",
-        json!({"archive": a, "dir": out, "masks": ["Units/*"]}),
+        json!({"path": a, "dir": out, "masks": ["Units/*"]}),
     )
     .unwrap();
     assert_eq!(
@@ -131,7 +131,7 @@ fn extract_and_verify() {
         (json!(1), json!([]))
     );
     assert!(out.join("Units").join("UnitBalance.slk").is_file());
-    let v = run("mpq_verify", json!({"archive": a})).unwrap();
+    let v = run("mpq_verify", json!({"path": a})).unwrap();
     assert_eq!(v["bad"], json!([]));
 }
 
@@ -144,32 +144,32 @@ fn create_and_change() {
     std::fs::write(src.join("Units").join("a.slk"), "ID;P\nE\n").unwrap();
     let a = dir.join("new.w3x").to_string_lossy().into_owned();
     assert_eq!(
-        run("mpq_create", json!({"archive": a, "dir": src})).unwrap()["files"],
+        run("mpq_create", json!({"path": a, "dir": src})).unwrap()["files"],
         2
     );
     assert!(
-        run("mpq_create", json!({"archive": a, "dir": src}))
+        run("mpq_create", json!({"path": a, "dir": src}))
             .unwrap_err()
             .ends_with("already exists")
     );
 
     run(
         "mpq_add",
-        json!({"archive": a, "name": "Scripts/b.j", "text": "bee"}),
+        json!({"path": a, "name": "Scripts/b.j", "text": "bee"}),
     )
     .unwrap();
     run(
         "mpq_rename",
-        json!({"archive": a, "from": "war3map.j", "to": "c.j"}),
+        json!({"path": a, "from": "war3map.j", "to": "c.j"}),
     )
     .unwrap();
     run(
         "mpq_remove",
-        json!({"archive": a, "names": ["Units\\a.slk"]}),
+        json!({"path": a, "names": ["Units\\a.slk"]}),
     )
     .unwrap();
-    assert!(run("mpq_add", json!({"archive": a, "name": "x.j"})).is_err());
-    let names: Vec<String> = run("mpq_list", json!({"archive": a, "masks": ["*.j", "*.slk"]}))
+    assert!(run("mpq_add", json!({"path": a, "name": "x.j"})).is_err());
+    let names: Vec<String> = run("mpq_list", json!({"path": a, "masks": ["*.j", "*.slk"]}))
         .unwrap()["files"]
         .as_array()
         .unwrap()
@@ -178,7 +178,7 @@ fn create_and_change() {
         .collect();
     assert_eq!(names, ["c.j", "Scripts\\b.j"]);
     assert_eq!(
-        run("mpq_read", json!({"archive": a, "name": "Scripts\\b.j"})).unwrap()["text"],
+        run("mpq_read", json!({"path": a, "name": "Scripts\\b.j"})).unwrap()["text"],
         "bee"
     );
 }

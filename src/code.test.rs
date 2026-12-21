@@ -104,7 +104,7 @@ fn builds_jass() {
         "globals\nendglobals\n\nfunction Helper takes nothing returns nothing\n    local integer i = 1\nendfunction\n\nfunction main takes nothing returns nothing\n    call Helper()\n    call Helper()\nendfunction\n"
     );
     let out = dir.join("war3map.j");
-    let r = call("jass_build", &json!({"files": [dir.join("src/a.j")], "out": out})).unwrap().unwrap();
+    let r = call("jass_build", &json!({"files": [dir.join("src/a.j")], "to": out})).unwrap().unwrap();
     assert_eq!((r["built"].as_bool(), r["lines"].as_u64()), (Some(true), Some(10)));
     assert!(std::fs::read_to_string(&out).unwrap().contains("call Helper()"));
     // Shorter names: Helper is `a`; main stays.
@@ -172,7 +172,7 @@ fn rename_inside_a_maps_custom_script() {
     std::fs::write(src.join("war3map.wtg"), b"WTG!").unwrap();
     let map = dir.join("proj/map.w3x");
     std::fs::create_dir_all(map.parent().unwrap()).unwrap();
-    crate::mpq::call("mpq_create", &json!({"archive": map, "dir": src})).unwrap().unwrap();
+    crate::mpq::call("mpq_create", &json!({"path": map, "dir": src})).unwrap().unwrap();
     write(&dir.join("proj/wc3.bni"), &format!("[project]\ngame={}\n[map]\nroot=map.w3x\n[code]\nsources=code\n", dir.join("game").display()));
     write(&dir.join("proj/code/b.j"), "function B takes nothing returns nothing\n    call Shared()\nendfunction\n");
 
@@ -408,4 +408,12 @@ fn a_library_cut_out() {
     assert!(std::fs::read_to_string(dir.join("src/use.j")).unwrap().starts_with("library Use requires optional Other initializer I\n"));
     assert_eq!(std::fs::read_to_string(dir.join("src/Mem_stubs.j")).unwrap(), "// What's left of the library Mem (code_cut): still used, declared again.\nglobals\n    integer Base = 0\nendglobals\nnative Read takes integer a returns integer\nnative Mem_Write takes integer a, integer v returns nothing\nnative Unused takes nothing returns nothing\n");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn comments_lost_counted_by_their_words() {
+    let before = "// a\nfunction F takes nothing returns nothing\n    // b\n    // b\nendfunction\n";
+    let after = "function F takes nothing returns nothing\n        //  a\n    // b\nendfunction\n";
+    assert_eq!(super::lost_comments(before, after), vec!["// b"]);
+    assert!(super::lost_comments(after, before).is_empty());
 }

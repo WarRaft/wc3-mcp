@@ -56,17 +56,17 @@ pub fn tools() -> Value {
         {
             "name": "trg_read",
             "description": "A trigger as World Editor shows it, to read: its fields, its variables, then Events, Conditions and Actions, each line its phrase (the editor's words, in the game's language; the line's parameters in [], a call in ()) with its line in the file and, below, its call as the file has it; blocks (If - Conditions, Then - Actions, Loop - Actions) indented; disabled lines marked; the problems last. Change the file's text by the lines (or trg_write). `game` for the phrases: without it, calls.",
-            "inputSchema": {"type": "object", "properties": with(json!({"file": file, "dir": dir, "calls": {"type": "boolean", "description": "Each line's call below its phrase (default true)"}})), "required": ["file"]},
+            "inputSchema": {"type": "object", "properties": with(json!({"path": file, "dir": dir, "calls": {"type": "boolean", "description": "Each line's call below its phrase (default true)"}})), "required": ["path"]},
         },
         {
             "name": "trg_check",
             "description": "The problems of a project's trigger files (or of one): text that doesn't read, a function UI\\TriggerData.txt doesn't have or with the wrong number of parameters (with the game's files: `game`, or the project's), a variable no file declares or not seen where it's used (a local outside its trigger's actions, another file's private one), a $gg_trg_ reference no trigger has or that may mean two, two triggers the map's script would name alike.",
-            "inputSchema": {"type": "object", "properties": with(json!({"dir": {"type": "string", "description": "The folder of trigger files: all of them"}, "file": file}))},
+            "inputSchema": {"type": "object", "properties": with(json!({"dir": {"type": "string", "description": "The folder of trigger files: all of them"}, "path": file}))},
         },
         {
             "name": "trg_jass",
             "description": "The JASS a trigger file is built into: World Editor's layout (Trig_<name>_Conditions, Trig_<name>_Actions, InitTrig_<name>), its globals (udg_<name>; a private one udg_<trigger>__<name>), its locals at the top of the actions, loops (ForGroup, ForForce, Enum...) inside the actions. With `language` lua or angelscript, that JASS as the build makes it in Lua (Reforged's) or AngelScript (UjAPI's), over the game's common.j and Blizzard.j from the layers.",
-            "inputSchema": {"type": "object", "properties": with(json!({"file": file, "dir": dir, "language": {"type": "string", "enum": ["jass", "lua", "angelscript"], "description": "The language (default jass)"}})), "required": ["file"]},
+            "inputSchema": {"type": "object", "properties": with(json!({"path": file, "dir": dir, "language": {"type": "string", "enum": ["jass", "lua", "angelscript"], "description": "The language (default jass)"}})), "required": ["path"]},
         },
         {
             "name": "trg_functions",
@@ -88,18 +88,18 @@ pub fn tools() -> Value {
         {
             "name": "trg_write",
             "description": format!("Writes a trigger file (made, with its folders, if missing) from its whole text, after reading it (and every function against UI\\TriggerData.txt with the game's files): every error, with its line, and nothing written. Then the problems it has in its project (an undeclared variable ...). {SYNTAX}"),
-            "inputSchema": {"type": "object", "properties": with(json!({"file": file, "dir": dir, "text": {"type": "string"}})), "required": ["file", "text"]},
+            "inputSchema": {"type": "object", "properties": with(json!({"path": file, "dir": dir, "text": {"type": "string"}})), "required": ["path", "text"]},
         },
         {
             "name": "trg_rename",
             "description": "Renames a trigger (its name=; the file keeps its name) and has the references to it follow: $gg_trg_... in every trigger file of the project, names in custom script (JASS tokens, not in comments or strings) and in the project's .j files. Refused, changing nothing, when the map's script would name another trigger as it then (gg_trg_ and the name, _ for each byte a JASS name can't have).",
-            "inputSchema": {"type": "object", "properties": with(json!({"file": file, "dir": dir, "name": {"type": "string", "description": "The new name; empty for none (the file's)"}})), "required": ["file", "name"]},
+            "inputSchema": {"type": "object", "properties": with(json!({"path": file, "dir": dir, "name": {"type": "string", "description": "The new name; empty for none (the file's)"}})), "required": ["path", "name"]},
         },
         {
             "name": "trg_variable",
             "description": "Changes or deletes a variable a trigger file declares, safe where it can be: renamed, its uses ($name, in every trigger file that sees it) are renamed with it. What would break uses (deleting a used one, a narrower scope, another type, array or not, custom script or .j code naming it in the script) is listed and nothing done unless `confirm`. A clashing name or scope is refused.",
             "inputSchema": {"type": "object", "properties": with(json!({
-                "file": file, "dir": dir,
+                "path": file, "dir": dir,
                 "variable": {"type": "string", "description": "Its name now"},
                 "delete": {"type": "boolean"},
                 "name": {"type": "string"}, "type": {"type": "string", "description": "A type (trg_types): integer, unit, player ..."},
@@ -107,7 +107,7 @@ pub fn tools() -> Value {
                 "scope": {"type": "string", "enum": ["global", "private", "local"]},
                 "initial": {"type": "string", "description": "Its initial value; empty for none"},
                 "confirm": {"type": "boolean", "description": "Do it though it breaks the places listed"},
-            })), "required": ["file", "variable"]},
+            })), "required": ["path", "variable"]},
         },
     ])
 }
@@ -248,7 +248,7 @@ impl Loaded {
 /// The trigger file `args.file`, its project loaded: its path (as the
 /// project has it) and the project.
 fn open(args: &Value) -> Result<(String, Loaded), String> {
-    let file = PathBuf::from(arg_str(args, "file")?);
+    let file = PathBuf::from(arg_str(args, "path")?);
     if !file.is_file() {
         return Err(format!("{}: no such file", file.display()));
     }
@@ -506,7 +506,7 @@ fn nodes(out: &mut String, list: &Value, depth: usize, lines: &[&str], calls: bo
 fn check(args: &Value) -> Result<Value, String> {
     let names = crate::source::names(args);
     let data = (!names.triggers.is_empty()).then_some(&names.triggers);
-    let (dir, only) = match (args.get("dir").and_then(Value::as_str), args.get("file").and_then(Value::as_str)) {
+    let (dir, only) = match (args.get("dir").and_then(Value::as_str), args.get("path").and_then(Value::as_str)) {
         (_, Some(f)) => (project_dir(args, Path::new(f)), Some(f.to_string())),
         (Some(d), None) => (PathBuf::from(d), None),
         (None, None) => return Err("`dir` or `file` is missing".into()),
@@ -674,7 +674,7 @@ fn types(args: &Value) -> Result<Value, String> {
 // ---------------------------------------------------------------- changing
 
 fn write(args: &Value) -> Result<Value, String> {
-    let file = PathBuf::from(arg_str(args, "file")?);
+    let file = PathBuf::from(arg_str(args, "path")?);
     let text = arg_str(args, "text")?;
     let names = crate::source::names(args);
     let data = (!names.triggers.is_empty()).then_some(&names.triggers);

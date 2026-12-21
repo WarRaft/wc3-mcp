@@ -30,7 +30,7 @@ fn outline_get_check_html() {
     let html = run("txt2_html", json!({"text": "*b*"})).unwrap();
     assert_eq!(html, "<p data-line=\"1\"><b>b</b></p>\n");
     let out = std::env::temp_dir().join(format!("wc3-mcp-txt2-{}.html", std::process::id()));
-    run("txt2_html", json!({"text": "*b*", "page": true, "out": out})).unwrap();
+    run("txt2_html", json!({"text": "*b*", "page": true, "to": out})).unwrap();
     assert!(std::fs::read_to_string(&out).unwrap().starts_with("<!doctype html>"));
     let _ = std::fs::remove_file(out);
     assert!(run("txt2_syntax", json!({})).unwrap().as_str().unwrap().starts_with("## Reference: text and inline"));

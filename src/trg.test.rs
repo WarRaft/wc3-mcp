@@ -81,7 +81,7 @@ fn extract_list_read_check_jass() {
     assert_eq!(l["variables"][0], json!({"file": "_variables.trg", "name": "who", "type": "player", "array": false, "scope": "global"}));
 
     let hat = out.join("000_Init/000_Шляпа.trg");
-    let r = run("trg_read", json!({"file": hat, "game": game})).unwrap();
+    let r = run("trg_read", json!({"path": hat, "game": game})).unwrap();
     let r = r.as_str().unwrap();
     assert!(r.starts_with("Trigger \"Шляпа\" (gg_trg___________u), file 000_Шляпа.trg\nComment: Spawns\n"), "{r}");
     assert!(r.contains("L4 Map initialization\n       = MapInitializationEvent()\n"), "{r}");
@@ -92,21 +92,21 @@ fn extract_list_read_check_jass() {
     std::fs::write(&hat, std::fs::read_to_string(&hat).unwrap().replace("$who)", "$nobody)")).unwrap();
     let c = run("trg_check", json!({"dir": out, "game": game})).unwrap();
     assert_eq!(c["problems"], json!([{"file": "000_Init/000_Шляпа.trg", "line": 5, "message": "the variable `nobody` isn't declared in the project's trigger files ([variable])"}]), "{c}");
-    let r = run("trg_read", json!({"file": hat, "game": game, "calls": false})).unwrap();
+    let r = run("trg_read", json!({"path": hat, "game": game, "calls": false})).unwrap();
     assert!(r.as_str().unwrap().contains("Create [1] [hfoo] for [nobody?]\n") && r.as_str().unwrap().contains("Problems\n  line 5:"), "{r}");
 
-    let j = run("trg_jass", json!({"file": out.join("000_Init/001_Run it.trg"), "game": game})).unwrap();
+    let j = run("trg_jass", json!({"path": out.join("000_Init/001_Run it.trg"), "game": game})).unwrap();
     assert!(j.as_str().unwrap().contains("function Trig_Run_it_Actions"), "{j}");
     // In Lua and AngelScript, over the game's scripts.
     let file = out.join("000_Init/001_Run it.trg");
-    assert!(run("trg_jass", json!({"file": file, "game": game, "language": "lua"})).unwrap_err().contains("common.j"));
+    assert!(run("trg_jass", json!({"path": file, "game": game, "language": "lua"})).unwrap_err().contains("common.j"));
     let scripts = std::path::PathBuf::from(game[0].as_str().unwrap()).join("Scripts");
     std::fs::create_dir_all(&scripts).unwrap();
     std::fs::write(scripts.join("common.j"), "type agent extends handle\ntype event extends agent\ntype trigger extends agent\nnative CreateTrigger takes nothing returns trigger\nnative TriggerExecute takes trigger whichTrigger returns nothing\nnative TriggerAddAction takes trigger whichTrigger, code actionFunc returns triggeraction\ntype triggeraction extends handle\n").unwrap();
     std::fs::write(scripts.join("Blizzard.j"), "function DoNothing takes nothing returns nothing\nendfunction\n").unwrap();
-    let lua = run("trg_jass", json!({"file": file, "game": game, "language": "lua"})).unwrap();
+    let lua = run("trg_jass", json!({"path": file, "game": game, "language": "lua"})).unwrap();
     assert!(lua.as_str().unwrap().contains("function Trig_Run_it_Actions()"), "{lua}");
-    let angel = run("trg_jass", json!({"file": file, "game": game, "language": "angelscript"})).unwrap();
+    let angel = run("trg_jass", json!({"path": file, "game": game, "language": "angelscript"})).unwrap();
     assert!(angel.as_str().unwrap().contains("void Trig_Run_it_Actions()"), "{angel}");
 }
 
@@ -138,31 +138,31 @@ fn write_rename_and_variables() {
     let runner = out.join("000_Init/001_Run it.trg");
 
     // Written after checking; a function with the wrong parameters isn't.
-    let bad = run("trg_write", json!({"file": out.join("000_Init/002_New.trg"), "game": game, "text": "[trigger]\naction=DoNothing(\"1\")\n"})).unwrap_err();
+    let bad = run("trg_write", json!({"path": out.join("000_Init/002_New.trg"), "game": game, "text": "[trigger]\naction=DoNothing(\"1\")\n"})).unwrap_err();
     assert!(bad.contains("nothing written") && bad.contains("line 2"), "{bad}");
-    let w = run("trg_write", json!({"file": out.join("000_Init/002_New.trg"), "game": game, "text": "[trigger]\naction=SetVariable($ghost, Player00)\n"})).unwrap();
+    let w = run("trg_write", json!({"path": out.join("000_Init/002_New.trg"), "game": game, "text": "[trigger]\naction=SetVariable($ghost, Player00)\n"})).unwrap();
     assert_eq!(w["problems"][0]["line"], 2, "{w}");
 
     // Renamed: the references follow, the comment in the custom script doesn't.
-    let r = run("trg_rename", json!({"file": hat, "name": "Hat", "game": game})).unwrap();
+    let r = run("trg_rename", json!({"path": hat, "name": "Hat", "game": game})).unwrap();
     assert_eq!((r["from"].clone(), r["to"].clone()), (json!("gg_trg___________u"), json!("gg_trg_Hat")));
     let t = std::fs::read_to_string(&runner).unwrap();
     assert!(t.contains("action=TriggerExecute($gg_trg_Hat)\n"), "{t}");
     assert!(t.contains("call TriggerExecute(gg_trg_Hat) // gg_trg___________u"), "{t}");
     assert!(std::fs::read_to_string(&hat).unwrap().contains("name=\"Hat\""));
     // Not to another's name.
-    assert!(run("trg_rename", json!({"file": hat, "name": "Run it", "game": game})).unwrap_err().contains("names 001_Run it.trg gg_trg_Run_it too"));
+    assert!(run("trg_rename", json!({"path": hat, "name": "Run it", "game": game})).unwrap_err().contains("names 001_Run it.trg gg_trg_Run_it too"));
 
     // A variable renamed: its uses too, in every file.
     let vars = out.join("_variables.trg");
-    let v = run("trg_variable", json!({"file": vars, "variable": "who", "name": "owner", "game": game})).unwrap();
+    let v = run("trg_variable", json!({"path": vars, "variable": "who", "name": "owner", "game": game})).unwrap();
     assert_eq!((v["done"].clone(), v["renamed"].clone()), (json!(true), json!(2)), "{v}");
     assert!(std::fs::read_to_string(&hat).unwrap().contains("CreateNUnitsAtLoc(\"1\", \"hfoo\", $owner)"));
     // Deleting a used one: listed, nothing done without confirm.
-    let v = run("trg_variable", json!({"file": vars, "variable": "owner", "delete": true, "game": game})).unwrap();
+    let v = run("trg_variable", json!({"path": vars, "variable": "owner", "delete": true, "game": game})).unwrap();
     assert_eq!(v["done"], false);
     assert_eq!(v["places"].as_array().unwrap().len(), 2, "{v}");
-    let v = run("trg_variable", json!({"file": vars, "variable": "owner", "delete": true, "confirm": true, "game": game})).unwrap();
+    let v = run("trg_variable", json!({"path": vars, "variable": "owner", "delete": true, "confirm": true, "game": game})).unwrap();
     assert_eq!(v["done"], true);
     assert!(!std::fs::read_to_string(&vars).unwrap().contains("owner"));
 }

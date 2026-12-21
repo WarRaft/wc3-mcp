@@ -31,7 +31,7 @@ pub fn tools() -> Value {
         {
             "name": "mpq_info",
             "description": "An MPQ archive's (or map's) header and tables: format version, sizes, how many files it has, how many of them have a known name, and whether it has a (listfile), (attributes) and (signature).",
-            "inputSchema": {"type": "object", "properties": {"archive": archive, "listfiles": listfiles}, "required": ["archive"]},
+            "inputSchema": {"type": "object", "properties": {"path": archive, "listfiles": listfiles}, "required": ["path"]},
         },
         {
             "name": "mpq_list",
@@ -39,13 +39,13 @@ pub fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "archive": archive,
+                    "path": archive,
                     "masks": masks,
                     "listfiles": listfiles,
                     "offset": {"type": "integer", "minimum": 0, "description": "Files to skip (default 0)"},
                     "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Files to give at most (default 500)"},
                 },
-                "required": ["archive"],
+                "required": ["path"],
             },
         },
         {
@@ -54,12 +54,12 @@ pub fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "archive": archive,
+                    "path": archive,
                     "name": {"type": "string", "description": "The file's name inside: war3map.j, Units\\UnitBalance.slk"},
                     "offset": {"type": "integer", "minimum": 0},
                     "length": {"type": "integer", "minimum": 1, "description": "Bytes to give at most"},
                 },
-                "required": ["archive", "name"],
+                "required": ["path", "name"],
             },
         },
         {
@@ -68,26 +68,26 @@ pub fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "archive": archive,
+                    "path": archive,
                     "dir": {"type": "string", "description": "The folder to write into; made if missing"},
                     "masks": masks,
                     "listfiles": listfiles,
                 },
-                "required": ["archive", "dir"],
+                "required": ["path", "dir"],
             },
         },
         {
             "name": "mpq_verify",
             "description": "Checks files of an MPQ archive or map against the CRC32 and MD5 its (attributes) keep, and their sector CRCs: the files that fail and why.",
-            "inputSchema": {"type": "object", "properties": {"archive": archive, "masks": masks, "listfiles": listfiles}, "required": ["archive"]},
+            "inputSchema": {"type": "object", "properties": {"path": archive, "masks": masks, "listfiles": listfiles}, "required": ["path"]},
         },
         {
             "name": "mpq_create",
             "description": "Makes a new MPQ archive (or map) of every file under a folder on disk, each named by its path relative to the folder, with a (listfile) and (attributes). Refuses to overwrite an existing file.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"archive": archive, "dir": {"type": "string", "description": "The folder whose files go in"}},
-                "required": ["archive", "dir"],
+                "properties": {"path": archive, "dir": {"type": "string", "description": "The folder whose files go in"}},
+                "required": ["path", "dir"],
             },
         },
         {
@@ -96,12 +96,12 @@ pub fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "archive": archive,
+                    "path": archive,
                     "name": {"type": "string", "description": "Its name inside: war3map.j, Units\\UnitBalance.slk"},
                     "file": {"type": "string", "description": "A file on disk to add"},
                     "text": {"type": "string", "description": "Text to add, as UTF-8"},
                 },
-                "required": ["archive", "name"],
+                "required": ["path", "name"],
             },
         },
         {
@@ -109,8 +109,8 @@ pub fn tools() -> Value {
             "description": "Removes files from an MPQ archive or map, by name.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"archive": archive, "names": {"type": "array", "items": {"type": "string"}}},
-                "required": ["archive", "names"],
+                "properties": {"path": archive, "names": {"type": "array", "items": {"type": "string"}}},
+                "required": ["path", "names"],
             },
         },
         {
@@ -118,8 +118,8 @@ pub fn tools() -> Value {
             "description": "Renames a file inside an MPQ archive or map.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"archive": archive, "from": {"type": "string"}, "to": {"type": "string"}},
-                "required": ["archive", "from", "to"],
+                "properties": {"path": archive, "from": {"type": "string"}, "to": {"type": "string"}},
+                "required": ["path", "from", "to"],
             },
         },
     ])
@@ -162,7 +162,7 @@ fn strings(args: &Value, key: &str) -> Vec<String> {
 
 /// The archive, with the names of the given listfiles.
 fn open(args: &Value) -> Result<MpqArchive, String> {
-    let path = string(args, "archive")?;
+    let path = string(args, "path")?;
     let mut archive = MpqArchive::open(path).map_err(|e| format!("{path}: {e}"))?;
     for listfile in strings(args, "listfiles") {
         archive
@@ -321,7 +321,7 @@ fn verify(a: &MpqArchive, args: &Value) -> Result<Value, String> {
 }
 
 fn create(args: &Value) -> Result<Value, String> {
-    let archive = string(args, "archive")?;
+    let archive = string(args, "path")?;
     let dir = Path::new(string(args, "dir")?);
     if Path::new(archive).exists() {
         return Err(format!("{archive}: already exists"));
@@ -335,7 +335,7 @@ fn create(args: &Value) -> Result<Value, String> {
         .map_err(|e| format!("{}: {e}", dir.display()))?
         .build()
         .map_err(|e| format!("{archive}: {e}"))?;
-    Ok(json!({"archive": archive, "files": count}))
+    Ok(json!({"path": archive, "files": count}))
 }
 
 /// Opens `archive` for changing, lets `change` do it, and writes it back.
@@ -343,7 +343,7 @@ fn change(
     args: &Value,
     change: impl FnOnce(&mut MpqArchiveWriter) -> Result<(), String>,
 ) -> Result<(), String> {
-    let archive = string(args, "archive")?;
+    let archive = string(args, "path")?;
     let mut writer = MpqArchiveWriter::open(archive).map_err(|e| format!("{archive}: {e}"))?;
     change(&mut writer)?;
     writer.finish().map_err(|e| format!("{archive}: {e}"))?;

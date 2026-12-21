@@ -37,9 +37,9 @@ pub fn tools() -> Value {
                 "properties": {
                     "path": path,
                     "archive": archive,
-                    "ids": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "String numbers: 3 for TRIGSTR_003"},
+                    "numbers": {"type": "array", "items": {"type": "integer", "minimum": 0}, "description": "String numbers: 3 for TRIGSTR_003"},
                 },
-                "required": ["ids"],
+                "required": ["numbers"],
             },
         },
         {
@@ -149,7 +149,7 @@ fn list(doc: &Document, args: &Value) -> Result<Value, String> {
 
 fn get(doc: &Document, args: &Value) -> Result<Value, String> {
     let ids = args
-        .get("ids")
+        .get("numbers")
         .and_then(Value::as_array)
         .ok_or("`ids` is missing")?;
     let found: Vec<Value> = ids

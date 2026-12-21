@@ -17,18 +17,18 @@ pub fn tools() -> Value {
         },
         {
             "name": "w3o_split",
-            "description": "Writes each kind of an object collection (.w3o) to `folder` as its own file (war3map.w3u, .w3t, .w3b, .w3d, .w3a, .w3h, .w3q), for the obj_ tools. Existing files there are replaced.",
+            "description": "Writes each kind of an object collection (.w3o) to `dir` as its own file (war3map.w3u, .w3t, .w3b, .w3d, .w3a, .w3h, .w3q), for the obj_ tools. Existing files there are replaced.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The .w3o"},
-                "folder": {"type": "string", "description": "An existing folder"},
-            }, "required": ["path", "folder"]},
+                "dir": {"type": "string", "description": "An existing folder"},
+            }, "required": ["path", "dir"]},
         },
         {
             "name": "w3o_join",
-            "description": "Writes an object collection (.w3o) from a map's object data: each kind's war3map.w3? in `folder`, or inside `archive` (a map). A kind without its file isn't in the collection. The .w3o is created or replaced.",
+            "description": "Writes an object collection (.w3o) from a map's object data: each kind's war3map.w3? in `dir`, or inside `archive` (a map). A kind without its file isn't in the collection. The .w3o is created or replaced.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The .w3o to write"},
-                "folder": {"type": "string", "description": "A folder with war3map.w3u ..."},
+                "dir": {"type": "string", "description": "A folder with war3map.w3u ..."},
                 "archive": {"type": "string", "description": "Or a map (.w3x, .w3m) to take them from"},
             }, "required": ["path"]},
         },
@@ -62,7 +62,7 @@ fn info(c: &w3o_rs::Collection) -> Value {
 
 fn split(args: &Value) -> Result<Value, String> {
     let c = open(args)?;
-    let folder = std::path::Path::new(arg_str(args, "folder")?);
+    let folder = std::path::Path::new(arg_str(args, "dir")?);
     if !folder.is_dir() {
         return Err(format!("{}: not a folder", folder.display()));
     }
@@ -78,9 +78,9 @@ fn split(args: &Value) -> Result<Value, String> {
 fn join(args: &Value) -> Result<Value, String> {
     let path = arg_str(args, "path")?;
     let archive = args.get("archive").and_then(Value::as_str);
-    let folder = args.get("folder").and_then(Value::as_str);
+    let folder = args.get("dir").and_then(Value::as_str);
     if archive.is_none() == folder.is_none() {
-        return Err("give `folder` or `archive`".into());
+        return Err("give `dir` or `archive`".into());
     }
     let mut c = w3o_rs::Collection::new();
     for kind in w3o_rs::KINDS {

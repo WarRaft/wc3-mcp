@@ -59,10 +59,10 @@ pub fn tools() -> Value {
         },
         {
             "name": "txt2_html",
-            "description": "A txt2 text as HTML, the way the editor's preview shows it: a fragment (each block with data-line), or with `page: true` a whole page with its stylesheet (FontAwesome from cdnjs). `out`: write it to that file instead of answering with it.",
+            "description": "A txt2 text as HTML, the way the editor's preview shows it: a fragment (each block with data-line), or with `page: true` a whole page with its stylesheet (FontAwesome from cdnjs). `to`: write it to that file instead of answering with it.",
             "inputSchema": {"type": "object", "properties": with(json!({
                 "page": {"type": "boolean"},
-                "out": {"type": "string", "description": "A file to write the HTML to (created or replaced)"},
+                "to": {"type": "string", "description": "A file to write the HTML to (created or replaced)"},
             }))},
         },
     ])
@@ -259,7 +259,7 @@ fn html(text: &str, args: &Value) -> Result<Value, String> {
     let page = args.get("page").and_then(Value::as_bool).unwrap_or(false);
     let title = args.get("path").and_then(Value::as_str).map_or("txt2", |p| p.rsplit(['/', '\\']).next().unwrap_or(p));
     let out = if page { txt2_rs::html::page(&doc, title) } else { txt2_rs::html::render(&doc) };
-    match args.get("out").and_then(Value::as_str) {
+    match args.get("to").and_then(Value::as_str) {
         Some(file) => {
             std::fs::write(file, &out).map_err(|e| format!("{file}: {e}"))?;
             Ok(json!({"written": file, "bytes": out.len(), "errors": doc.errors.len()}))

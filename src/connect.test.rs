@@ -41,3 +41,14 @@ fn install_copies_only_what_differs() {
     assert!(!install_from(&to, &to).unwrap());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_extensions_binaries_are_wc3() {
+    // The extension ships `bin/wc3-<system>`: copied as `wc3` all the same.
+    for stem in ["wc3", "wc3-macos", "wc3-linux", "wc3-windows"] {
+        assert!(is_wc3(stem), "{stem}");
+    }
+    for stem in ["wc3-mcp", "connect-abc123", "wc3x"] {
+        assert!(!is_wc3(stem), "{stem}");
+    }
+}

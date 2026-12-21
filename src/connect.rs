@@ -29,19 +29,28 @@ pub fn command() -> String {
     format!("${{{HOME}}}/.wc3/bin/{NAME}")
 }
 
+/// The names `wc3` goes by: its own, and the extension's for each system
+/// (`bin/wc3-macos`, `wc3-linux`, `wc3-windows.exe`).
+const NAMES: [&str; 4] = ["wc3", "wc3-macos", "wc3-linux", "wc3-windows"];
+
 /// This program copied to [`stable`] when the copy there differs (or
 /// isn't); its path. A running copy (Windows keeps it) is moved aside
 /// first (`wc3.old.exe`), the new one put in place whole (written beside,
-/// then renamed). Only `wc3` itself: another program (`wc3-mcp`, a test)
-/// is no `wc3 mcp`, `None`.
+/// then renamed). Only `wc3` itself ([`NAMES`]): another program
+/// (`wc3-mcp`, a test) is no `wc3 mcp`, `None`.
 pub fn install() -> Result<Option<PathBuf>, String> {
     let me = std::env::current_exe().map_err(|e| format!("this program's path: {e}"))?;
-    if me.file_stem().is_none_or(|s| s != "wc3") {
+    if !me.file_stem().and_then(|s| s.to_str()).is_some_and(is_wc3) {
         return Ok(None);
     }
     let to = stable().ok_or_else(|| format!("no home folder (${HOME})"))?;
     install_from(&me, &to)?;
     Ok(Some(to))
+}
+
+/// Whether a program of this name (without its extension) is `wc3`.
+pub(crate) fn is_wc3(stem: &str) -> bool {
+    NAMES.contains(&stem)
 }
 
 /// [`install`] of `from` to `to`: whether it copied.

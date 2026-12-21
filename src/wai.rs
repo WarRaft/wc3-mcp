@@ -24,11 +24,11 @@ pub fn tools() -> Value {
         },
         {
             "name": "wai_script",
-            "description": "The AI script (.ai, JASS over common.ai) World Editor's AI Editor exports of a .wai, made as it makes it (byte for byte as World Editor 1.26's exports of Blizzard's two, but the date): its conditions, options, heroes and skills, build and harvest priorities, attack groups, waves and targets. Written to `out` when given (a new file too), else given as text.",
+            "description": "The AI script (.ai, JASS over common.ai) World Editor's AI Editor exports of a .wai, made as it makes it (byte for byte as World Editor 1.26's exports of Blizzard's two, but the date): its conditions, options, heroes and skills, build and harvest priorities, attack groups, waves and targets. Written to `to` when given (a new file too), else given as text.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The .wai on disk, or with `archive` its name inside (war3map.wai when left out)"},
                 "archive": {"type": "string", "description": "A map (.w3x, .w3m) to read the file from"},
-                "out": {"type": "string", "description": "The .ai to write"},
+                "to": {"type": "string", "description": "The .ai to write"},
                 "game": crate::source::game_schema(),
                 "roots": crate::source::roots_schema(),
                 "project": crate::source::project_schema(),
@@ -100,7 +100,7 @@ fn script(args: &Value) -> Result<Value, String> {
     let names = crate::source::names(args);
     let ai = wai_rs::parse(&bytes, &names.ai_functions).map_err(|e| format!("{path}: {e}"))?;
     let text = wai_rs::script::script(&ai, &names.ai_words, &now());
-    match args.get("out").and_then(Value::as_str) {
+    match args.get("to").and_then(Value::as_str) {
         Some(out) => {
             std::fs::write(out, &text).map_err(|e| format!("{out}: {e}"))?;
             Ok(json!({"written": out, "lines": text.matches("\r\n").count()}))
