@@ -109,6 +109,31 @@ pub fn tools() -> Value {
             }, "required": ["path", "file", "first", "last"]},
         },
         {
+            "name": "code_extract_local",
+            "description": "Makes an expression of a statement a local of its function, its place the local's name, as the editor's Refactor > Extract to Local: the local declared after the function's locals and set right above the statement (`set n = e`), or declared right above a local whose initial value it is, or given the value itself when it reads nothing (literals). Its type the expression's (a literal's, a name's, a call's, an operator's; the project's declarations seen). Refused with why: not a whole expression, its type unknown, made at another time (on an and/or's right when it calls or reads an array, after a call of its statement when it reads a name, an elseif's condition, a debug statement's), a name taken. `dry_run`: the diff.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
+                "file": {"type": "string", "description": "The file (of the project's folder, or absolute)"},
+                "line": {"type": "integer", "minimum": 1, "description": "The expression's line (from 1)"},
+                "column": {"type": "integer", "minimum": 1, "description": "Its first character's column (from 1, in characters)"},
+                "end_line": {"type": "integer", "minimum": 1, "description": "The line it ends on (default: `line`)"},
+                "end_column": {"type": "integer", "minimum": 1, "description": "The column just after its last character (from 1)"},
+                "name": {"type": "string", "description": "The local's name (default: one of what it is, `unitX` of GetUnitX(u), else `value`, free)"},
+                "dry_run": {"type": "boolean", "description": "The diff only, nothing written"},
+            }, "required": ["path", "file", "line", "column", "end_column"]},
+        },
+        {
+            "name": "code_inline",
+            "description": "Inlines what's at a position, as the editor's Refactor > Inline. A local's name: each read made its value, its `local` line (and its one `set`) gone; refused when the value would differ (a name it reads set between, a call between when it reads a global, a value that calls used more than once or not right after). A call: made the function's value (a function of `return e` alone) or its lines (one returning nothing, with no locals and no return), the parameters the arguments, parentheses where the operators' order needs them; an argument that calls only where it's used once, in order. A function's own name where it's declared: every call of it in the project's code, and the function taken away when nothing names it any more (calls that can't be inlined: kept, each with why). `dry_run`: the diffs.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
+                "file": {"type": "string", "description": "The file (of the project's folder, or absolute)"},
+                "line": {"type": "integer", "minimum": 1, "description": "The line (from 1)"},
+                "column": {"type": "integer", "minimum": 1, "description": "A column of the name (from 1, in characters)"},
+                "dry_run": {"type": "boolean", "description": "The diffs only, nothing written"},
+            }, "required": ["path", "file", "line", "column"]},
+        },
+        {
             "name": "code_natives",
             "description": "Declarations of the functions a project's code calls and nothing declares (the target game's natives: a modified game's, memory hacking's ...): one native each, its parameters' types told by the arguments it's called with, its value's by what's wanted where it's called (a set's variable, a parameter, a condition), nothing when only called as a statement; what nothing tells is integer, marked so. The text, or written to `to` (a file of the project's code: it's read with the rest). Each with where it's called.",
             "inputSchema": {"type": "object", "properties": {
@@ -172,6 +197,8 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "jass_rename" => rename(args),
         "code_move" => move_symbol(args),
         "code_extract" => extract(args),
+        "code_extract_local" => extract_local(args),
+        "code_inline" => inline(args),
         "code_natives" => natives_of_calls(args),
         "code_cut" => cut_library(args),
         _ => return None,
@@ -1234,6 +1261,55 @@ fn extract(args: &Value) -> Result<Value, String> {
         return Ok(out);
     }
     std::fs::write(&file, &e.text).map_err(|err| format!("{}: {err}", file.display()))?;
+    Ok(out)
+}
+
+/// The project's workspace and the file `file` names: its path and id.
+fn project_file(args: &Value) -> Result<(Ws, PathBuf, PathBuf, String), String> {
+    let (ws, root) = workspace(args)?;
+    let file = PathBuf::from(arg_str(args, "file")?);
+    let file = if file.is_absolute() { file } else { root.join(file) };
+    let file = std::path::absolute(&file).unwrap_or(file);
+    let id = file.to_string_lossy().into_owned();
+    Ok((ws, root, file, id))
+}
+
+/// `code_extract_local`: see its description.
+fn extract_local(args: &Value) -> Result<Value, String> {
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let (ws, root, file, id) = project_file(args)?;
+    let num = |k: &str| args.get(k).and_then(Value::as_u64).map(|n| n as usize).ok_or(format!("`{k}`: a number from 1"));
+    let line = num("line")?;
+    let from = (line, num("column")?);
+    let to = (args.get("end_line").and_then(Value::as_u64).map_or(line, |n| n as usize), num("end_column")?);
+    let (l, name) = wc3_server::refactor::extract_local(&ws, &id, from, to, args.get("name").and_then(Value::as_str))?;
+    let rel = relative(&root, &id);
+    let mut out = json!({"name": name, "type": l.type_name, "from": l.from, "file": rel, "line": l.line, "written": !dry_run});
+    if dry_run {
+        let before = &ws.file(&id).ok_or("gone")?.0.text;
+        out["diff"] = json!(unified(&rel, before, &l.text).join("\n"));
+        return Ok(out);
+    }
+    std::fs::write(&file, &l.text).map_err(|err| format!("{}: {err}", file.display()))?;
+    Ok(out)
+}
+
+/// `code_inline`: see its description.
+fn inline(args: &Value) -> Result<Value, String> {
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let (ws, root, _, id) = project_file(args)?;
+    let num = |k: &str| args.get(k).and_then(Value::as_u64).map(|n| n as usize).ok_or(format!("`{k}`: a number from 1"));
+    let i = wc3_server::refactor::inline(&ws, &id, num("line")?, num("column")?)?;
+    let files: Vec<String> = i.files.iter().map(|(p, _, _)| relative(&root, &p.to_string_lossy())).collect();
+    let mut out = json!({"kind": i.kind, "name": i.name, "count": i.count, "kept": i.kept, "removed": i.removed, "files": files, "written": !dry_run});
+    if dry_run {
+        let diffs: Vec<String> = i.files.iter().map(|(p, before, after)| unified(&relative(&root, &p.to_string_lossy()), before, after).join("\n")).collect();
+        out["diff"] = json!(diffs.join("\n"));
+        return Ok(out);
+    }
+    for (p, _, after) in &i.files {
+        std::fs::write(p, after).map_err(|err| format!("{}: {err}", p.display()))?;
+    }
     Ok(out)
 }
 

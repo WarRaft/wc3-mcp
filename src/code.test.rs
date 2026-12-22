@@ -432,3 +432,20 @@ fn lines_extracted_by_the_tool() {
     let e = call("code_extract", &json!({"path": dir, "file": "a.j", "first": 10, "last": 10, "name": "X"})).unwrap().unwrap_err();
     assert!(e.contains("return"), "{e}");
 }
+
+#[test]
+fn an_expression_made_a_local_and_inlined_back_by_the_tools() {
+    let dir = temp("extract-local");
+    std::fs::write(dir.join("wc3.bni"), "[code]\nsources=.\n").unwrap();
+    let src = "function Area takes integer w, integer h returns integer\n    return w * h + 1\nendfunction\n";
+    std::fs::write(dir.join("a.j"), src).unwrap();
+    let r = call("code_extract_local", &json!({"path": dir, "file": "a.j", "line": 2, "column": 12, "end_column": 17, "dry_run": true})).unwrap().unwrap();
+    assert_eq!((r["name"].as_str(), r["type"].as_str()), (Some("value"), Some("integer")), "{r}");
+    assert!(r["diff"].as_str().unwrap().contains("+    set value = w * h"), "{r}");
+    call("code_extract_local", &json!({"path": dir, "file": "a.j", "line": 2, "column": 12, "end_column": 17, "name": "area"})).unwrap().unwrap();
+    let after = std::fs::read_to_string(dir.join("a.j")).unwrap();
+    assert_eq!(after, "function Area takes integer w, integer h returns integer\n    local integer area\n    set area = w * h\n    return area + 1\nendfunction\n");
+    let r = call("code_inline", &json!({"path": dir, "file": "a.j", "line": 4, "column": 12})).unwrap().unwrap();
+    assert_eq!((r["kind"].as_str(), r["count"].as_u64()), (Some("local"), Some(1)), "{r}");
+    assert_eq!(std::fs::read_to_string(dir.join("a.j")).unwrap(), src);
+}
