@@ -417,3 +417,18 @@ fn comments_lost_counted_by_their_words() {
     assert_eq!(super::lost_comments(before, after), vec!["// b"]);
     assert!(super::lost_comments(after, before).is_empty());
 }
+
+#[test]
+fn lines_extracted_by_the_tool() {
+    let dir = temp("extract");
+    std::fs::write(dir.join("wc3.bni"), "[code]\nsources=.\n").unwrap();
+    std::fs::write(dir.join("a.j"), "function Up takes integer n returns integer\n    local integer r = n\n    set r = r * 2\n    set r = r + 1\n    return r\nendfunction\n").unwrap();
+    let r = call("code_extract", &json!({"path": dir, "file": "a.j", "first": 3, "last": 4, "dry_run": true})).unwrap().unwrap();
+    assert_eq!((r["name"].as_str(), r["returns"].as_str(), r["params"].clone()), (Some("UpPart"), Some("integer"), json!(["r"])), "{r}");
+    assert!(r["diff"].as_str().unwrap().contains("+    set r = UpPart(r)"), "{r}");
+    let r = call("code_extract", &json!({"path": dir, "file": "a.j", "first": 3, "last": 4, "name": "Grow"})).unwrap().unwrap();
+    assert_eq!(r["written"], true);
+    assert!(std::fs::read_to_string(dir.join("a.j")).unwrap().starts_with("function Grow takes integer r returns integer\n"));
+    let e = call("code_extract", &json!({"path": dir, "file": "a.j", "first": 10, "last": 10, "name": "X"})).unwrap().unwrap_err();
+    assert!(e.contains("return"), "{e}");
+}

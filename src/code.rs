@@ -97,6 +97,18 @@ pub fn tools() -> Value {
             }, "required": ["path", "name", "to"]},
         },
         {
+            "name": "code_extract",
+            "description": "Makes lines of a function (whole statements of one block) a function of their own, put above it, called where they were, as the editor's Refactor > Extract Function (the wc3-rs server's `refactor`): the locals and parameters they read its parameters (in the order they're first used), a value they set that's read after them (or on a loop's next round) what it returns (`set x = F(...)`), a local only they use moved into it. Refused with why: a return among them, an exitwhen of a loop around them, a local array, two values to give back (JASS returns one), a name taken. Nothing written if the file wouldn't parse after or a comment would be lost. `dry_run`: the diff.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
+                "file": {"type": "string", "description": "The file (of the project's folder, or absolute)"},
+                "first": {"type": "integer", "minimum": 1, "description": "The first line (from 1)"},
+                "last": {"type": "integer", "minimum": 1, "description": "The last line (from 1, in)"},
+                "name": {"type": "string", "description": "The new function's name (default: the function's with Part, one that's free)"},
+                "dry_run": {"type": "boolean", "description": "The diff only, nothing written"},
+            }, "required": ["path", "file", "first", "last"]},
+        },
+        {
             "name": "code_natives",
             "description": "Declarations of the functions a project's code calls and nothing declares (the target game's natives: a modified game's, memory hacking's ...): one native each, its parameters' types told by the arguments it's called with, its value's by what's wanted where it's called (a set's variable, a parameter, a condition), nothing when only called as a statement; what nothing tells is integer, marked so. The text, or written to `to` (a file of the project's code: it's read with the rest). Each with where it's called.",
             "inputSchema": {"type": "object", "properties": {
@@ -159,6 +171,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "jass_build" => build(args),
         "jass_rename" => rename(args),
         "code_move" => move_symbol(args),
+        "code_extract" => extract(args),
         "code_natives" => natives_of_calls(args),
         "code_cut" => cut_library(args),
         _ => return None,
@@ -1192,6 +1205,35 @@ fn move_symbol(args: &Value) -> Result<Value, String> {
     }
     std::fs::write(&m.to, &m.to_text).map_err(|e| format!("{}: {e}", m.to.display()))?;
     std::fs::write(&m.from, &m.from_text).map_err(|e| format!("{}: {e} ({} has it already: take it out by hand)", m.from.display(), ts))?;
+    Ok(out)
+}
+
+/// `code_extract`: see its description.
+fn extract(args: &Value) -> Result<Value, String> {
+    let dry_run = args.get("dry_run").and_then(Value::as_bool).unwrap_or(false);
+    let (ws, root) = workspace(args)?;
+    let file = PathBuf::from(arg_str(args, "file")?);
+    let file = if file.is_absolute() { file } else { root.join(file) };
+    let file = std::path::absolute(&file).unwrap_or(file);
+    let id = file.to_string_lossy().into_owned();
+    let line = |k: &str| args.get(k).and_then(Value::as_u64).map(|n| n as usize).ok_or(format!("`{k}`: a line from 1"));
+    let (first, last) = (line("first")?, line("last")?);
+    let name = match args.get("name").and_then(Value::as_str) {
+        Some(n) => n.to_string(),
+        None => {
+            let probe = wc3_server::refactor::extract_function(&ws, &id, first, last, "WC3_EXTRACT_PROBE")?;
+            wc3_server::refactor::free_name(&ws, &probe.from)
+        }
+    };
+    let e = wc3_server::refactor::extract_function(&ws, &id, first, last, &name)?;
+    let rel = relative(&root, &id);
+    let mut out = json!({"name": name, "from": e.from, "file": rel, "line": e.line, "params": e.params, "returns": e.returns, "written": !dry_run});
+    if dry_run {
+        let before = &ws.file(&id).ok_or("gone")?.0.text;
+        out["diff"] = json!(unified(&rel, before, &e.text).join("\n"));
+        return Ok(out);
+    }
+    std::fs::write(&file, &e.text).map_err(|err| format!("{}: {err}", file.display()))?;
     Ok(out)
 }
 
