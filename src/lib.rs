@@ -11,6 +11,7 @@ mod blp;
 mod image;
 mod casc;
 mod code;
+mod editor;
 pub mod connect;
 mod imp;
 mod maps;

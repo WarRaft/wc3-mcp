@@ -177,6 +177,7 @@ fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
         .or_else(|| crate::mdx::call(name, &args))
         .or_else(|| crate::project::call(name, &args))
         .or_else(|| crate::ui::call(name, &args))
+        .or_else(|| crate::editor::call(name, &args))
         .or_else(|| crate::code::call(name, &args))
         .or_else(|| crate::nav::call(name, &args))
         .or_else(|| crate::script::call(name, &args))
@@ -365,6 +366,7 @@ fn tools() -> Value {
     all.extend(crate::mdx::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::project::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::ui::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::editor::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::code::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::nav::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::script::tools().as_array().cloned().unwrap_or_default());
