@@ -90,7 +90,8 @@ pub fn tools() -> Value {
                 "strength": {"type": "number", "minimum": 0, "description": "Layers a step (raise, lower), or 0-1 (smooth); default 0.25"},
                 "texture": {"type": "string", "description": "The ground tile id (Lgrs)"},
                 "cliff": {"type": "integer", "description": "The cliff texture: an index into the terrain's cliff list (-1 keeps each point's)"},
-                "shape": {"type": "string", "enum": ["circle", "square", "diamond"], "description": "The brush's shape, size across (default circle)"},
+                "shape": {"type": "string", "enum": ["circle", "square", "diamond", "mask"], "description": "The brush's shape, size across (default circle); mask: drawn by cells (`mask`)"},
+                "mask": {"type": "string", "description": "A drawn shape (shape mask): its rows, the north first, split by /, # a cell on (16 across at most), stretched over size; e.g. \"#..#/.##./.##./#..#\""},
                 "variation": {"type": "integer", "description": "texture: the ground variation (0-17); cliff_up, cliff_down: the cliff variation (0-7); -1 or left out at random, as World Editor gives them"},
                 "steps": {"type": "integer", "minimum": 1, "maximum": 100},
             }, "required": ["path", "tool", "x", "y"]},
@@ -213,9 +214,11 @@ fn brush(args: &Value) -> Result<Value, String> {
         shape: match args.get("shape").and_then(Value::as_str) {
             Some("square") => Shape::Square,
             Some("diamond") => Shape::Diamond,
+            Some("mask") => Shape::Mask,
             None | Some("circle") => Shape::Circle,
-            Some(s) => return Err(format!("no shape {s:?}: circle, square, diamond")),
+            Some(s) => return Err(format!("no shape {s:?}: circle, square, diamond, mask")),
         },
+        mask: mask_rows(args)?,
     };
     let mut t = w3e_rs::parse(&crate::source::read_bytes(path, None)?).map_err(|e| format!("{path}: {e}"))?;
     let (cx, cy) = ((x - t.offset_x) / w3e_rs::CELL, (y - t.offset_y) / w3e_rs::CELL);
@@ -557,3 +560,26 @@ fn set(args: &Value) -> Result<Value, String> {
 #[cfg(test)]
 #[path = "w3e.test.rs"]
 mod tests;
+
+/// A drawn shape (`shape` mask): `mask`'s rows, the north first, `#` a
+/// cell on (a string of them split by `/`); as the editor keeps them (rows
+/// from the south, square).
+fn mask_rows(args: &Value) -> Result<Vec<u8>, String> {
+    let rows: Vec<String> = match args.get("mask") {
+        None => return Ok(Vec::new()),
+        Some(Value::String(t)) => t.split('/').map(str::to_string).collect(),
+        Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+        Some(_) => return Err("`mask`: rows of text, # a cell on".into()),
+    };
+    let n = rows.len().max(rows.iter().map(|r| r.chars().count()).max().unwrap_or(0));
+    if n == 0 || n > wc3_editor::edit::MASK_MAX {
+        return Err(format!("`mask`: 1 to {} cells across", wc3_editor::edit::MASK_MAX));
+    }
+    let mut cells = vec![0u8; n * n];
+    for (k, row) in rows.iter().enumerate() {
+        for (x, ch) in row.chars().enumerate() {
+            cells[(n - 1 - k) * n + x] = u8::from(ch == '#');
+        }
+    }
+    Ok(cells)
+}
