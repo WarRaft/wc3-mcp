@@ -87,10 +87,10 @@ pub fn tools() -> Value {
         },
         {
             "name": "code_move",
-            "description": "Moves a function or a global of a project's code into another file of it (made when it isn't there), its name and every use as they were: a function with the comment lines right above it, put at the file's end; a global into the file's globals block (one made at its top when it has none). Only from a file's top: one in a library or scope stays (moved out, what sees it would change). The file's line endings kept; both files read again after, and nothing written if either wouldn't parse or a comment would be lost; a file it leaves empty stays (`emptied`). `dry_run`: the two files' changes as a diff.",
+            "description": "Moves a declaration of a file's top (a function, a global, a struct, a library or scope, a native, a type ...) of a project's code into another file of it (made when it isn't there), as the editor's Refactor > Move to File (the wc3-rs server's `refactor`), its name and every use as they were: a block with the comment lines right above it, put at the file's end; a global into the file's globals block (one made at its top when it has none). Only from a file's top: one in a library or scope stays (moved out, what sees it would change). The file's line endings kept; both files read again after, and nothing written if either wouldn't parse or a comment would be lost; a file it leaves empty stays (`emptied`). `dry_run`: the two files' changes as a diff.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project: its wc3.bni, its folder, or any file in it"},
-                "name": {"type": "string", "description": "The function or global"},
+                "name": {"type": "string", "description": "The declaration: a function, global, struct, library, native, type ..."},
                 "to": {"type": "string", "description": "The file it goes to (of the project's folder, or absolute)"},
                 "file": {"type": "string", "description": "The file it's in, when several declare the name"},
                 "dry_run": {"type": "boolean", "description": "The diff only, nothing written"},
@@ -526,25 +526,7 @@ fn merge(args: &Value) -> Result<Value, String> {
     }
 }
 
-/// The comments `before` has that `after` hasn't (each as often as it's
-/// missing), by their words: what an operation moving lines dropped.
-fn lost_comments(before: &str, after: &str) -> Vec<String> {
-    let dialect = jass_rs::lexer::Dialect::VJass;
-    let mut left: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    for c in jass_rs::lexer::Lexer::comments(after, dialect) {
-        *left.entry(c).or_default() += 1;
-    }
-    jass_rs::lexer::Lexer::comments(before, dialect)
-        .into_iter()
-        .filter(|c| match left.get_mut(c) {
-            Some(n) if *n > 0 => {
-                *n -= 1;
-                false
-            }
-            _ => true,
-        })
-        .collect()
-}
+use wc3_server::refactor::lost_comments;
 
 /// Lines (0-based) as runs from 1: `[[from, to] ...]`.
 fn ranges(lines: &[usize]) -> Vec<[usize; 2]> {
@@ -1191,91 +1173,25 @@ fn move_symbol(args: &Value) -> Result<Value, String> {
     let (ws, root) = workspace(args)?;
     let name = arg_str(args, "name")?.to_string();
     let spec = Spec::of(&json!({"name": name, "new_name": name, "file": args.get("file")}), &root)?;
-    let (id, doc, o) = declared(&ws, &root, &spec)?;
-    use parser_rs::SymbolKind;
-    if !matches!(o.kind, SymbolKind::Function | SymbolKind::Global | SymbolKind::Constant) || o.scope != parser_rs::Scope::Project {
-        return Err(format!("'{name}' is a {:?}: only a function or a global of a file's top moves", o.kind));
+    let (id, _, o) = declared(&ws, &root, &spec)?;
+    if o.scope != parser_rs::Scope::Project {
+        return Err(format!("'{name}' is a {:?} inside something: only a declaration of a file's top moves", o.kind));
     }
-    if ws.is_strict(id) || ws.is_generated(id) || doc.language != wc3_server::document::Language::Jass {
-        return Err(format!("'{name}' is in {}, which isn't the project's JASS code (a map's script, strict JASS)", relative(&root, id)));
-    }
-    let from = doc.path.clone().ok_or("a file without a path")?;
-    let to = {
-        let t = PathBuf::from(arg_str(args, "to")?);
-        let t = if t.is_absolute() { t } else { root.join(t) };
-        std::path::absolute(&t).unwrap_or(t)
-    };
-    if to == from {
-        return Err("it's in that file already".into());
-    }
-    if !to.starts_with(&root) {
-        return Err(format!("{} isn't in the project ({})", to.display(), root.display()));
-    }
-    if let Some(e) = ws.file(&to.to_string_lossy()).map(|(d, _)| d) {
-        if ws.is_strict(&to.to_string_lossy()) || e.language != wc3_server::document::Language::Jass {
-            return Err(format!("{} isn't the project's JASS code", relative(&root, &to.to_string_lossy())));
-        }
-    }
-    let dialect = jass_rs::lexer::Dialect::VJass;
-    let src = &doc.text;
-    let extent = jass_rs::fix::top_extent(src, dialect, &name)?;
-    let lines: Vec<&str> = parser_rs::lines::split_inclusive(src).collect();
-    let moved: String = lines[extent.first - 1..extent.last].concat();
-    let left: String = lines[..extent.first - 1].iter().chain(&lines[extent.last..]).copied().collect();
-
-    let target_was = match std::fs::read(&to) {
-        Ok(b) => Some(String::from_utf8(b).map_err(|_| format!("{} isn't UTF-8 text", to.display()))?),
-        Err(_) => None,
-    };
-    let target = target_was.clone().unwrap_or_default();
-    let crlf = if target.is_empty() { src.contains("\r\n") } else { target.contains("\r\n") };
-    let nl = if crlf { "\r\n" } else { "\n" };
-    let norm = |t: &str| -> String {
-        let t = t.replace("\r\n", "\n");
-        if crlf { t.replace('\n', "\r\n") } else { t }
-    };
-    let moved = norm(&moved);
-    let sep = if target.is_empty() || target.ends_with('\n') { "" } else { nl };
-    let into = if extent.function {
-        format!("{target}{sep}{}{moved}", if target.trim().is_empty() { "" } else { nl })
-    } else {
-        let line = format!("    {}{nl}", moved.trim());
-        // Into the first globals block at the top, else one made there.
-        let tl: Vec<&str> = parser_rs::lines::split_inclusive(&target).collect();
-        let block = jass_rs::parse_with(&target, dialect).ok().and_then(|p| {
-            p.items.iter().find_map(|i| match i {
-                jass_rs::ast::TopLevel::Globals(gs) if !gs.is_empty() => Some(gs[gs.len() - 1].line),
-                _ => None,
-            })
-        });
-        let end = block.and_then(|last| (last..=tl.len()).find(|n| tl.get(n - 1).is_some_and(|l| l.trim().eq_ignore_ascii_case("endglobals"))));
-        match end {
-            Some(n) => format!("{}{line}{}", tl[..n - 1].concat(), tl[n - 1..].concat()),
-            None => format!("globals{nl}{line}endglobals{nl}{target}"),
-        }
-    };
-    let lost = lost_comments(&format!("{src}\n{target}"), &format!("{left}\n{into}"));
-    if !lost.is_empty() {
-        return Err(format!("nothing moved: comments would be lost: {}", lost.join(" | ")));
-    }
-    for (what, text) in [(&from, &left), (&to, &into)] {
-        if let Err(e) = jass_rs::parse_with(text, dialect) {
-            return Err(format!("nothing moved: {} wouldn't parse ({}:{}: {})", relative(&root, &what.to_string_lossy()), e.line, e.col, e.message));
-        }
-    }
-    let (fs, ts) = (relative(&root, &from.to_string_lossy()), relative(&root, &to.to_string_lossy()));
-    let mut out = json!({"moved": name, "from": fs, "to": ts, "lines": extent.last - extent.first + 1, "written": !dry_run, "made": target_was.is_none(), "emptied": left.trim().is_empty()});
+    let m = wc3_server::refactor::move_to_file(&ws, id, &name, Path::new(arg_str(args, "to")?))?;
+    let (fs, ts) = (relative(&root, &m.from.to_string_lossy()), relative(&root, &m.to.to_string_lossy()));
+    let mut out = json!({"moved": m.name, "from": fs, "to": ts, "lines": m.lines, "written": !dry_run, "made": m.to_was.is_none(), "emptied": m.from_text.trim().is_empty()});
     if dry_run {
-        let mut diff = unified(&fs, src, &left);
-        diff.extend(unified(&ts, &target, &into));
+        let src = &ws.file(id).ok_or("gone")?.0.text;
+        let mut diff = unified(&fs, src, &m.from_text);
+        diff.extend(unified(&ts, m.to_was.as_deref().unwrap_or(""), &m.to_text));
         out["diff"] = json!(diff.join("\n"));
         return Ok(out);
     }
-    if let Some(dir) = to.parent() {
+    if let Some(dir) = m.to.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
-    std::fs::write(&to, into).map_err(|e| format!("{}: {e}", to.display()))?;
-    std::fs::write(&from, left).map_err(|e| format!("{}: {e} ({} has it already: take it out by hand)", from.display(), ts))?;
+    std::fs::write(&m.to, &m.to_text).map_err(|e| format!("{}: {e}", m.to.display()))?;
+    std::fs::write(&m.from, &m.from_text).map_err(|e| format!("{}: {e} ({} has it already: take it out by hand)", m.from.display(), ts))?;
     Ok(out)
 }
 
