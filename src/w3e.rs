@@ -93,7 +93,6 @@ pub fn tools() -> Value {
                 "shape": {"type": "string", "enum": ["circle", "square", "diamond", "mask"], "description": "The brush's shape, size across (default circle); mask: drawn by cells (`mask`)"},
                 "mask": {"type": "string", "description": "A drawn shape (shape mask): its rows, the north first, split by /, # a cell on (16 across at most), stretched over size; e.g. \"#..#/.##./.##./#..#\""},
                 "variation": {"type": "integer", "description": "texture: the ground variation (0-17); cliff_up, cliff_down: the cliff variation (0-7); -1 or left out at random, as World Editor gives them"},
-                "pull": {"type": "boolean", "description": "cliff_up, cliff_down: the corners around pulled to within two layers of the brush's, as World Editor does (default); false: only the brush's own change (the game has no cliff model for a step of three or more: a hole there)"},
                 "steps": {"type": "integer", "minimum": 1, "maximum": 100},
             }, "required": ["path", "tool", "x", "y"]},
         },
@@ -212,7 +211,6 @@ fn brush(args: &Value) -> Result<Value, String> {
         cliff: args.get("cliff").and_then(Value::as_i64).unwrap_or(-1) as i32,
         flags: 0,
         variation: args.get("variation").and_then(Value::as_i64).unwrap_or(-1) as i32,
-        pull: args.get("pull").and_then(Value::as_bool).unwrap_or(true),
         shape: match args.get("shape").and_then(Value::as_str) {
             Some("square") => Shape::Square,
             Some("diamond") => Shape::Diamond,
