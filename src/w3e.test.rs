@@ -233,9 +233,11 @@ fn what_world_editor_makes_on_save_made_again() {
     assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out}");
     let wpm = wpm_rs::parse(&std::fs::read(dir.join("map/war3map.wpm")).unwrap()).unwrap();
     assert_eq!((wpm.width, wpm.height), (128, 128));
-    assert!(dir.join("map/war3mapMap.blp").exists() && dir.join("map/war3map.mmp").exists());
+    // The minimap's in .generated, none of it in the root.
+    assert!(dir.join(".generated/war3mapMap.blp").exists() && dir.join(".generated/war3map.mmp").exists());
+    assert!(!dir.join("map/war3mapMap.blp").exists() && !dir.join("map/war3map.mmp").exists());
     // One alone.
-    std::fs::remove_file(dir.join("map/war3map.mmp")).unwrap();
+    std::fs::remove_file(dir.join(".generated/war3map.mmp")).unwrap();
     let out = run("map_derive", json!({"project": dir, "what": ["icons"], "into": "map"})).unwrap();
     assert_eq!(out["written"].as_array().unwrap().len(), 1);
     assert!(run("map_derive", json!({"project": dir, "what": ["shadows"]})).unwrap_err().contains("pathing, minimap or icons"));
