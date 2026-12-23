@@ -119,7 +119,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "map_derive",
-            "description": "Makes again what World Editor makes on save from the rest of a project's map, after the terrain or what's placed changed (w3e_brush, w3e_tiles, w3e_set, doo_new, doo_set ...): war3map.wpm (the pathing: the ground's, the cliffs', the doodads' and buildings' pathing textures; made anew, so pathing painted by hand is lost: leave `pathing` out to keep it), war3mapMap.blp (the minimap's picture) and war3map.mmp (its icons: gold mines, neutral buildings, start locations); each written where it came from. The same code as the wc3-rs editor's save.",
+            "description": "Makes again what World Editor makes on save from the rest of a project's map, after the terrain or what's placed changed (w3e_brush, w3e_tiles, w3e_set, doo_new, doo_set ...): war3map.wpm (the pathing: the ground's, the cliffs', the doodads' and buildings' pathing textures; made anew, so pathing painted by hand is lost: leave `pathing` out to keep it), war3mapMap.blp (the minimap's picture) and war3map.mmp (its icons: gold mines, neutral buildings, start locations); the pathing written where it came from, the minimap's into the project's .generated (in its .gitignore: what's made of the map's files lives there alone; a build makes them anew). The same code as the wc3-rs editor's save.",
             "inputSchema": {"type": "object", "properties": {
                 "project": {"type": "string", "description": "The project's folder (its wc3.bni)"},
                 "what": {"type": "array", "items": {"type": "string", "enum": ["pathing", "minimap", "icons"]}, "description": "What to make (default all three)"},

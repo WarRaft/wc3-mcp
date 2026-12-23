@@ -85,6 +85,8 @@ pub fn lookup(args: &serde_json::Value) -> wc3_server::game::Lookup {
         icons: from_project.icons,
         // jvm's declarations: the project's, when it builds for jvm.
         jvm: from_project.jvm,
+        // What's made of the project's files: the project's `.generated`.
+        generated: from_project.generated,
     }
 }
 
