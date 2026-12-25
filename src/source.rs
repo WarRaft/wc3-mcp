@@ -74,6 +74,7 @@ pub fn lookup(args: &serde_json::Value) -> wc3_server::game::Lookup {
             .map(|(p, at)| wc3_server::game::Lookup::for_file(&p, &at))
             .unwrap_or_default(),
     };
+    let angelscript = if roots.is_none() { from_project.angelscript } else { Default::default() };
     wc3_server::game::Lookup {
         game: game.unwrap_or(from_project.game),
         roots: roots.unwrap_or(from_project.roots),
@@ -87,6 +88,8 @@ pub fn lookup(args: &serde_json::Value) -> wc3_server::game::Lookup {
         jvm: from_project.jvm,
         // What's made of the project's files: the project's `.generated`.
         generated: from_project.generated,
+        // Its AngelScript lies over its own roots, not over those given.
+        angelscript,
     }
 }
 

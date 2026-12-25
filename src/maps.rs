@@ -123,7 +123,7 @@ pub fn manifest(game: Option<&str>, roots: &[&str], code: Option<&str>, icons: b
 
 /// `[build]`'s and `[test]`'s lines of a map in AngelScript (the
 /// extension's `project-new.js` writes the same).
-const AS_BUILD: &str = "// The map's own war3map.as is its script: kept, with what it includes.\nscript=as\n";
+const AS_BUILD: &str = "// AngelScript: a war3map.as in a root is kept as it is; one in [code]\n// sources= is one script with what the build makes (gg_unit_ ... seen in it).\nscript=as\n";
 const AS_TEST: &str = "// The map's script is AngelScript, which only UjAPI runs.\n[test]\nujapi=1";
 
 /// The project's folder root (the map's files).
