@@ -85,6 +85,12 @@ fn natives_with_their_comments() {
     assert_eq!(r["total"], 1);
     let r = n(json!({"path": dir.join("proj"), "script": "common.j", "kind": "native", "limit": 1, "offset": 1}));
     assert_eq!((r["total"].as_u64(), r["items"][0]["declaration"].as_str()), (Some(2), Some("constant native GetTriggerUnit takes nothing returns unit")));
+    // wc3-run's own, in a project that builds for it.
+    assert_eq!(n(json!({"path": dir.join("proj"), "name": "ORIGIN_FRAME"}))["total"], 0);
+    write(&dir.join("jvm/wc3.bni"), &format!("[project]\ngame={}\n[build]\nscript=jvm\n", dir.join("game").display()));
+    let r = n(json!({"path": dir.join("jvm"), "name": "BlzGetOriginFrame"}));
+    assert_eq!((r["items"][0]["script"].as_str(), r["items"][0]["kind"].as_str()), (Some("jvm.j"), Some("native")), "{r}");
+    assert!(n(json!({"path": dir.join("jvm"), "name": "ORIGIN_FRAME", "script": "jvm.j"}))["total"].as_u64().unwrap() > 5);
     // UjAPI's common.j over the game's.
     let r = n(json!({"game": [dir.join("game"), dir.join("ujapi")], "name": "KillUnit", "kind": "native"}));
     assert_eq!((r["items"][0]["declaration"].as_str(), r["items"][0]["comment"].as_str()), (Some("native KillUnit takes unit whichUnit returns nothing"), Some("UjAPI's")));

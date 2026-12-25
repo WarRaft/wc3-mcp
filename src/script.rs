@@ -202,15 +202,24 @@ pub(crate) fn compare_functions(here: &[Function], there: &[Function], wanted: &
 
 /// A build's script against an earlier one (`project_build`'s
 /// `compare`): functions as `jass_tree` compares them (`here` the new),
-/// and globals new, gone and of another type.
-pub(crate) fn compare_builds(new: &str, old: &str) -> Result<Json, String> {
-    let o = Options { all: false, inline: false, nulls: false };
-    let read = |t: &str| functions_as(t, o, jass_rs::lexer::Dialect::Strict);
-    let (here, there) = (read(new).map_err(|e| format!("the new script: {e}"))?, read(old).map_err(|e| format!("the earlier script: {e}"))?);
-    let mut out = compare_functions(&here, &there, &|_| true, 0, 200);
-    let globals = |t: &str| -> HashMap<String, String> {
-        let Ok(p) = jass_rs::parse_with(t, jass_rs::lexer::Dialect::Strict) else { return HashMap::new() };
-        p.items
+/// and globals new, gone and of another type. Two programs of jass-vm
+/// (`war3map.jvm`, `[build] script=jvm`) by their operations.
+pub(crate) fn compare_builds(new: &[u8], old: &[u8]) -> Result<Json, String> {
+    let program = |b: &[u8]| b.starts_with(jass_state::PROGRAM);
+    if program(new) != program(old) {
+        let kind = |b| if program(b) { "jass-vm's program (war3map.jvm)" } else { "JASS (war3map.j)" };
+        return Err(format!("the new script is {}, the earlier {}: compare builds of one kind", kind(new), kind(old)));
+    }
+    let read = |b: &[u8]| -> Result<(Vec<Function>, HashMap<String, String>), String> {
+        if program(b) {
+            return jass_state::program_functions(b);
+        }
+        let t = text_of(b);
+        let o = Options { all: false, inline: false, nulls: false };
+        let functions = functions_as(&t, o, jass_rs::lexer::Dialect::Strict)?;
+        let Ok(p) = jass_rs::parse_with(&t, jass_rs::lexer::Dialect::Strict) else { return Ok((functions, HashMap::new())) };
+        let globals = p
+            .items
             .iter()
             .flat_map(|i| match i {
                 jass_rs::ast::TopLevel::Globals(gs) => gs.as_slice(),
@@ -218,9 +227,11 @@ pub(crate) fn compare_builds(new: &str, old: &str) -> Result<Json, String> {
                 _ => &[],
             })
             .map(|g| (g.name.clone(), format!("{}{}{}", if g.is_constant { "constant " } else { "" }, g.type_name, if g.is_array { " array" } else { "" })))
-            .collect()
+            .collect();
+        Ok((functions, globals))
     };
-    let (a, b) = (globals(new), globals(old));
+    let ((here, a), (there, b)) = (read(new).map_err(|e| format!("the new script: {e}"))?, read(old).map_err(|e| format!("the earlier script: {e}"))?);
+    let mut out = compare_functions(&here, &there, &|_| true, 0, 200);
     let mut added: Vec<&String> = a.keys().filter(|k| !b.contains_key(*k)).collect();
     let mut gone: Vec<&String> = b.keys().filter(|k| !a.contains_key(*k)).collect();
     let mut retyped: Vec<Json> = a.iter().filter_map(|(k, t)| b.get(k).filter(|u| *u != t).map(|u| json!([k, u, t]))).collect();

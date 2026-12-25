@@ -36,7 +36,7 @@ pub fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
                 "name": {"type": "string", "description": "The [build]'s name; the first one when left out"},
-                "compare": {"type": "string", "description": "An earlier build to compare the new script with (read before building, so the map about to be written over does): a map (its war3map.j) or a .j; `compare` in the answer: functions the same, changed, moved (renamed), only in one, and globals new, gone, of another type"},
+                "compare": {"type": "string", "description": "An earlier build to compare the new script with (read before building, so the map about to be written over does): a map (its war3map.j or war3map.jvm) or a .j; `compare` in the answer: functions the same, changed, moved (renamed), only in one, and globals new, gone, of another type"},
             }, "required": ["path"]},
         },
         {
@@ -189,14 +189,16 @@ fn build(args: &Value) -> Result<Value, String> {
     // The earlier script, read before the build writes over it.
     let earlier = match args.get("compare").and_then(Value::as_str) {
         Some(c) => {
+            // Its script: war3map.j, or jvm's.
+            let either = |read: &dyn Fn(&str) -> Result<Vec<u8>, String>| read("war3map.j").or_else(|e| read("war3map.jvm").map_err(|_| e));
             let bytes = if Path::new(c).is_dir() {
-                crate::source::read_bytes(&Path::new(c).join("war3map.j").to_string_lossy(), None)
+                either(&|name| crate::source::read_bytes(&Path::new(c).join(name).to_string_lossy(), None))
             } else if wc3_server::map::is_map_name(Path::new(c)) {
-                crate::source::read_bytes("war3map.j", Some(c))
+                either(&|name| crate::source::read_bytes(name, Some(c)))
             } else {
                 crate::source::read_bytes(c, None)
             };
-            Some(String::from_utf8_lossy(&bytes.map_err(|e| format!("compare: {e}"))?).into_owned())
+            Some(bytes.map_err(|e| format!("compare: {e}"))?)
         }
         None => None,
     };
@@ -213,7 +215,7 @@ fn build(args: &Value) -> Result<Value, String> {
                     crate::source::read_bytes(&b.out.to_string_lossy(), None)
                 }
                 .map_err(|e| format!("the new script: {e}"))?;
-                out["compare"] = crate::script::compare_builds(&String::from_utf8_lossy(&new), &old)?;
+                out["compare"] = crate::script::compare_builds(&new, &old)?;
             }
             Ok(out)
         }

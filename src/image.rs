@@ -124,7 +124,7 @@ fn load(path: &str) -> Result<RgbaImage, String> {
 }
 
 /// `img` written to `path` in its extension's format.
-fn write(img: &RgbaImage, path: &str, quality: u8) -> Result<usize, String> {
+pub(crate) fn write(img: &RgbaImage, path: &str, quality: u8) -> Result<usize, String> {
     let bytes = wc3_server::icons::encode(img, path, quality)?;
     if let Some(dir) = Path::new(path).parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -135,8 +135,13 @@ fn write(img: &RgbaImage, path: &str, quality: u8) -> Result<usize, String> {
 
 /// A picture to look at: no bigger than 512 on a side.
 pub(crate) fn shown(img: &RgbaImage) -> Value {
+    shown_within(img, 512)
+}
+
+/// A picture to look at: no bigger than `most` on a side.
+pub(crate) fn shown_within(img: &RgbaImage, most: u32) -> Value {
     let side = img.width().max(img.height());
-    let img = if side > 512 { imageops::resize(img, (img.width() * 512 / side).max(1), (img.height() * 512 / side).max(1), imageops::FilterType::Triangle) } else { img.clone() };
+    let img = if side > most { imageops::resize(img, (img.width() * most / side).max(1), (img.height() * most / side).max(1), imageops::FilterType::Triangle) } else { img.clone() };
     let png = wc3_editor::png::encode(img.width(), img.height(), img.as_raw());
     json!({"type": "image", "data": wc3_editor::png::base64(&png), "mimeType": "image/png"})
 }

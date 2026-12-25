@@ -40,7 +40,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_split` `jass_rename` `code_move` `code_extract` `code_extract_local` `code_inline` `code_natives` `code_cut` `jass_build` `jass_natives` (the project's model kept between calls: `workspace()`); `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` (over the crate jass-state) |
   | `warraft.rs` | `warraft_upload`, `warraft_previews`, `asset_add` |
-  | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_select` `ui_code` |
+  | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_undo` `ui_shot` `ui_click` `ui_select` `ui_code` |
   | `editor.rs` | `editor_do` |
 
 - **Build / test:** `cargo build --release` (`target/release/wc3-mcp` of cargo's build
@@ -439,12 +439,15 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 | `project_info`  | the settings of the project a file or folder is in: game folders and roots (each a folder, a map or missing), sources, exclusions, builds, dialect, lint, the settings' problems, the text; and where the editor's files (`UI\TriggerData.txt` ...) and their patches come from |
 | `project_write` | writes a `wc3.bni`, or its `wc3.local.bni` (one person's own; its sections replace `wc3.bni`'s whole), made if missing, after reading it as the editor does: errors with their lines and nothing written, warnings with what was written |
 | `map_check_we` | our tools checked by a map: the original World Editor (wc3-we) saves it, then each file of it read and written again, `war3map.wpm` and `war3map.mmp` made anew and the built `war3map.j` are compared with its own; what differs, by file and function |
-| `project_build` | `compare`: a map, a folder or a `.j` (read before the build) compared with the new script, functions and globals (only here, only there, changed); builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
+| `project_build` | `compare`: a map, a folder or a `.j` (read before the build) compared with the new script, functions and globals (only here, only there, changed; two `script=jvm` builds by their programs, `war3map.jvm`); builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
-| `ui_start` | Edit UI: Test Map with wc3-run's layers view and the WC3 extension's tab of the game's frames in VS Code, through its bridge (`ui.start`); only when the user asks; waits for the game's frames |
+| `ui_start` | Edit UI: Test Map with wc3-run's layers view and the WC3 extension's tab of the game's frames in VS Code, through its bridge (`ui.start`); only when the user asks; answers once the map's own interface is there (past the loading screen) |
 | `editor_do` | The World Editor by commands (`wc3_editor::commands`): info, things, place, set, move, delete, stamp, brush, group, symmetry, picture, history, undo, redo, save, in the game's coordinates by the editor's rules; in the editor open in VS Code (the extension's bridge, `editor.do`: the user sees it, undo and save theirs), else on a session of its own under the project's lock, saved after |
-| `ui_frames` | the running game's frames (id, name, class, parent, shown, rectangle, text; `find`, `shown`, `limit`), or one in full (points, size, textures, model, text, children) |
+| `ui_frames` | the running game's frames (id, name, class, parent, origin, number under the parent, shown with all it's in, rectangle, text; `find`, `under` a frame, `shown`, `offset`, `limit`), or one in full (a script's way to it, `handle`; points, size, textures, model, text, children) |
 | `ui_set` | a frame changed in the running game by its own functions: points (all, set again), size, shown, text, textures (a backdrop's background and edge, a texture region's file), a sprite's model; the frame as it's laid out then; the change in `ui_code`'s code |
+| `ui_undo` | the changes undone in the game: a frame's, or all |
+| `ui_shot` | the running game's picture, shown and written `to` a file |
+| `ui_click` | the mouse or a key in the running game: a `frame`, a place, a key |
 | `ui_select` | a frame selected in the tab and lit in the layers view, for the user to see |
 | `ui_code` | the JASS (`BlzFrame*`) and FDF of the changes made in Edit UI |
 

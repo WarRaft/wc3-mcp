@@ -120,3 +120,21 @@ fn a_build_compared_with_the_last() {
     assert_eq!(c["globals"]["only_there"]["items"], serde_json::json!(["B"]), "{c}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The same of builds for jvm (`war3map.jvm`: a program, no JASS).
+#[test]
+fn a_jvm_build_compared_with_the_last() {
+    let program = |globals: &str, value: &str| {
+        let common = b"type agent extends handle\nnative I2S takes integer i returns string\n".to_vec();
+        let blizzard = b"globals\n    integer bj_forLoopAIndex = 0\nendglobals\n".to_vec();
+        let script = format!("globals\n{globals}    integer A = 0\nendglobals\nfunction F takes nothing returns integer\n    return A{value}\nendfunction\nfunction main takes nothing returns nothing\n    call F()\n    call I2S(A)\nendfunction\nfunction config takes nothing returns nothing\nendfunction\n");
+        wc3_build::bytecode::strict(&[("common.j", &common), ("Blizzard.j", &blizzard), ("war3map.j", script.as_bytes())]).unwrap().write()
+    };
+    // A global before the others: every number moves, the functions don't.
+    let c = crate::script::compare_builds(&program("    integer B = 0\n", " + 1"), &program("", "")).unwrap();
+    assert_eq!(c["globals"]["only_here"]["items"], serde_json::json!(["B"]), "{c}");
+    let changed = c["changed"]["items"].as_array().unwrap();
+    assert!(changed.iter().any(|f| f == "F") && !changed.iter().any(|f| f == "main"), "{c}");
+    let e = crate::script::compare_builds(&program("", ""), b"function main takes nothing returns nothing\nendfunction\n").unwrap_err();
+    assert!(e.contains("of one kind"), "{e}");
+}

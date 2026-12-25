@@ -168,7 +168,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "jass_natives",
-            "description": "What the game's scripts declare, as a project sees them (common.j, Blizzard.j, common.ai through its game= folders and map roots, the last found winning: UjAPI's common.j over the game's): natives, functions and globals, each with its declaration, the script and line it's in, and the comment written above it. Search by name (any part, any case); an exact name first. Use it to find the native for a job, or what one takes.",
+            "description": "What the game's scripts declare, as a project sees them (common.j, Blizzard.j, common.ai through its game= folders and map roots, the last found winning: UjAPI's common.j over the game's; jvm.j, wc3-run's own natives, for a project that builds for it, script=jvm): natives, functions and globals, each with its declaration, the script and line it's in, and the comment written above it. Search by name (any part, any case); an exact name first. Use it to find the native for a job, or what one takes.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "Any file or folder of the project (the nearest wc3.bni above it)"},
                 "game": {"type": "array", "items": {"type": "string"}, "description": "The game's folders, lowest first, in place of the project's"},
@@ -176,7 +176,7 @@ pub fn tools() -> Value {
                 "name": {"type": "string", "description": "A part of the name to look for, any case; all when left out"},
                 "comment": {"type": "string", "description": "A part of the comment to look for, any case"},
                 "kind": {"type": "string", "enum": ["native", "function", "global", "all"], "description": "What to list (default all)"},
-                "script": {"type": "string", "enum": ["common.j", "Blizzard.j", "common.ai"], "description": "Only this script's"},
+                "script": {"type": "string", "enum": ["common.j", "jvm.j", "Blizzard.j", "common.ai"], "description": "Only this script's"},
                 "offset": {"type": "integer", "minimum": 0, "description": "Items to skip (default 0)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 2000, "description": "Items to give at most (default 100); `total` counts them all"},
             }},
@@ -1419,6 +1419,7 @@ fn natives(args: &Value) -> Result<Value, String> {
     let mut found = Vec::new();
     for (path, doc) in wc3_server::game::scripts(&lookup) {
         let script = match wc3_server::game::Script::of(&path) {
+            _ if path.file_name().is_some_and(|n| n == wc3_server::jvm::FILE) => "jvm.j",
             Some(wc3_server::game::Script::Common) => "common.j",
             Some(wc3_server::game::Script::Blizzard) => "Blizzard.j",
             Some(wc3_server::game::Script::Ai) => "common.ai",
