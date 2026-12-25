@@ -58,7 +58,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "warraft_post",
-            "description": "Posts Markdown files on disk to WarRaft (warraft.org) as the user, each a post, its text sent as it is in the file (not through the assistant: for long texts and many of them): the site's own Markdown with its elements (<title>, <tags>, <lang>, <author>, <reply>: warraft-me create_post tells them); a folder of others' Markdown or Writerside's is warraft-me import_docs'. An item with `id` changes that post (its text left as it is: nothing written). `thread`: the others answer the first (a documentation: its contents first, its links by title [[Title]]). Gives each post's id and address, and its ```jass blocks' problems; stopped by an error, what was posted till then (call again with those ids, else they're posted twice). It's public at once: only when the user asked for it.",
+            "description": "Posts Markdown files on disk to WarRaft (warraft.org) as the user, each a post, its text sent as it is in the file (not through the assistant: for long texts and many of them): the site's own Markdown with its elements (<title>, <tags>, <lang>, <author>, <reply>: warraft-me create_post tells them); a folder of others' Markdown or Writerside's is warraft-me import_docs'. An item with `id` changes that post (its text left as it is: nothing written; what it answers stays, said in the file or not). `thread`: the others answer the first (a documentation: its contents first, its links by title [[Title]]). Gives each post's id and address, and its ```jass blocks' problems; stopped by an error, what was posted till then (call again with those ids, else they're posted twice). It's public at once: only when the user asked for it.",
             "inputSchema": {"type": "object", "properties": {
                 "posts": {"type": "array", "description": "In the order they're posted", "items": {"type": "object", "properties": {
                     "path": {"type": "string", "description": "The .md file on disk"},
@@ -283,6 +283,11 @@ fn post_id(said: &str) -> Option<&str> {
     (id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
 }
 
+/// The line saying what a post's text answers.
+fn reply(text: &str) -> Option<&str> {
+    text.lines().find(|l| l.starts_with("<reply>"))
+}
+
 /// `warraft_post`: files on disk made posts, `ask` the site (method, path, body).
 fn post_files(args: &Value, site: &str, ask: &mut dyn FnMut(&str, &str, Option<&Value>) -> Result<Value, String>) -> Result<Value, String> {
     // All read and checked before the first is posted.
@@ -303,7 +308,7 @@ fn post_files(args: &Value, site: &str, ask: &mut dyn FnMut(&str, &str, Option<&
     let mut first: Option<String> = None;
     let mut done = Vec::new();
     for (path, mut text, id) in files {
-        if let Some(first) = first.as_ref().filter(|_| thread && !text.lines().any(|l| l.starts_with("<reply>"))) {
+        if let Some(first) = first.as_ref().filter(|_| thread && id.is_none() && reply(&text).is_none()) {
             text = format!("<reply>{first}</reply>\n{text}");
         }
         let one = (|| {
@@ -312,7 +317,12 @@ fn post_files(args: &Value, site: &str, ask: &mut dyn FnMut(&str, &str, Option<&
                     let was = ask("GET", &format!("/api/posts/{id}"), None)?;
                     // The post itself, or under `post`.
                     let was = was.get("post").unwrap_or(&was);
-                    if was["text"].as_str().map(str::trim) == Some(text.as_str()) {
+                    let old = was["text"].as_str().unwrap_or_default().trim();
+                    // What a post answers stays: a file that doesn't say it has the post's.
+                    if let Some(l) = reply(old).filter(|_| reply(&text).is_none()) {
+                        text = format!("{l}\n{text}");
+                    }
+                    if old == text {
                         (id, "unchanged", Value::Null)
                     } else {
                         let r = ask("PUT", &format!("/api/posts/{id}"), Some(&json!({ "text": text, "rev": was["rev"] })))?;

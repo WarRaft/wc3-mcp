@@ -46,3 +46,19 @@ fn a_post_changed_and_an_error_after() {
     assert!(post_files(&json!({ "posts": [{ "path": b }, { "path": "/no/such.md" }] }), "https://x", &mut no).is_err());
     assert!(post_files(&json!({ "posts": [{ "path": b, "id": "12" }] }), "https://x", &mut no).is_err());
 }
+
+#[test]
+fn an_answer_changed_stays_one() {
+    let (a, b) = (file("f.md", "<title>B</title>\n\nnew"), file("g.md", "<title>B</title>\n\nold"));
+    let was = format!("<reply>{A}</reply>\n<title>B</title>\n\nold");
+    let mut put = Vec::new();
+    let mut ask = |m: &str, _: &str, v: Option<&Value>| {
+        if m == "PUT" {
+            put.push(v.unwrap()["text"].as_str().unwrap().to_string());
+        }
+        Ok(json!({ "post": { "text": was, "rev": 1 } }))
+    };
+    let r = post_files(&json!({ "thread": true, "posts": [{ "path": b, "id": A }, { "path": a, "id": A }] }), "https://x", &mut ask).unwrap();
+    assert_eq!((&r["posts"][0]["done"], &r["posts"][1]["done"]), (&json!("unchanged"), &json!("changed")));
+    assert_eq!(put, [format!("<reply>{A}</reply>\n<title>B</title>\n\nnew")]);
+}

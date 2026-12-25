@@ -543,7 +543,7 @@ declare-before-call:
 
 `warraft_post`: Markdown files on disk made posts of warraft.org as the
 user, their text sent as it is (`POST /api/posts`; with an `id`, `PUT`:
-nothing if the text is the same), `thread`: the others answer the first.
+nothing if the text is the same, its `<reply>` kept), `thread`: the others answer the first.
 All files are read before the first is posted; stopped by an error, it
 gives what was posted. The site's own Markdown: Writerside's folders are
 the site's `import_docs`.
