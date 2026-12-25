@@ -57,6 +57,18 @@ pub fn tools() -> Value {
             }, "required": ["paths"]},
         },
         {
+            "name": "warraft_post",
+            "description": "Posts Markdown files on disk to WarRaft (warraft.org) as the user, each a post, its text sent as it is in the file (not through the assistant: for long texts and many of them): the site's own Markdown with its elements (<title>, <tags>, <lang>, <author>, <reply>: warraft-me create_post tells them); a folder of others' Markdown or Writerside's is warraft-me import_docs'. An item with `id` changes that post (its text left as it is: nothing written). `thread`: the others answer the first (a documentation: its contents first, its links by title [[Title]]). Gives each post's id and address, and its ```jass blocks' problems; stopped by an error, what was posted till then (call again with those ids, else they're posted twice). It's public at once: only when the user asked for it.",
+            "inputSchema": {"type": "object", "properties": {
+                "posts": {"type": "array", "description": "In the order they're posted", "items": {"type": "object", "properties": {
+                    "path": {"type": "string", "description": "The .md file on disk"},
+                    "id": {"type": "string", "description": "The post it changes (its id or address); none: a new post"},
+                }, "required": ["path"]}},
+                "thread": {"type": "boolean", "description": "The others answer the first (written as their <reply>, unless a file has its own)"},
+                "site": {"type": "string", "description": "The site (default https://warraft.org; another for trying one locally)"},
+            }, "required": ["posts"]},
+        },
+        {
             "name": "warraft_previews",
             "description": "Makes previews of WarRaft's models (warraft.org) that have none, as VS Code's \"Make model previews\": a post's (`post`: right after publishing models, warraft_upload then create_post, call this with the new post; its writer needs no right) or the site's queue's (the right previews, given to this connection when the user allows it), up to `n`, each drawn by the WC3 extension in VS Code (out of sight: a panel \"WC3: previews\" beside), a user's model downloaded with its textures, the game's read through `project`'s game; its still (256 px) and its Stand round (an animated WebP) uploaded and shown with every post of the model. One that can't be drawn is said so to the site (not handed out again). Gives each one made (its post, its still shown) or why not. Needs VS Code open with the WC3 extension. Only when the user asked for it.",
             "inputSchema": {"type": "object", "properties": {
@@ -81,6 +93,11 @@ pub fn tools() -> Value {
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "warraft_upload" => upload(args),
+        "warraft_post" => {
+            let site = args.get("site").and_then(Value::as_str).unwrap_or(SITE).trim_end_matches('/').to_string();
+            let mut signed = None;
+            post_files(args, &site, &mut |method, path, body| asked(&site, &mut signed, method, path, body))
+        }
         "warraft_previews" => previews(args),
         "asset_add" => {
             let said = |k: &str| args.get(k).and_then(Value::as_str).filter(|v| !v.trim().is_empty());
@@ -236,6 +253,94 @@ fn upload(args: &Value) -> Result<Value, String> {
     })();
     let _ = std::fs::remove_dir_all(&tmp);
     out
+}
+
+/// The site's API asked as the user (`signed`: the token, once known);
+/// signed in again, once, if it's no longer good.
+fn asked(site: &str, signed: &mut Option<String>, method: &str, path: &str, body: Option<&Value>) -> Result<Value, String> {
+    let mut again = true;
+    loop {
+        let token = match signed {
+            Some(t) => t.clone(),
+            None => signed.insert(token(site)?).clone(),
+        };
+        let r = ureq::request(method, &format!("{site}{path}")).set("Authorization", &format!("Bearer {token}"));
+        match body.map_or_else(|| r.clone().call(), |b| r.clone().send_json(b)) {
+            Ok(r) => return r.into_json().map_err(|e| format!("the site's answer: {e}")),
+            Err(ureq::Error::Status(401, _)) if again => {
+                again = false;
+                forget(site);
+                *signed = None;
+            }
+            Err(e) => return Err(refused(e)),
+        }
+    }
+}
+
+/// A post's id, of itself or of its address.
+fn post_id(said: &str) -> Option<&str> {
+    let id = said.trim().rsplit("/post/").next()?.split(['?', '#', '/']).next()?;
+    (id.len() == 24 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
+}
+
+/// `warraft_post`: files on disk made posts, `ask` the site (method, path, body).
+fn post_files(args: &Value, site: &str, ask: &mut dyn FnMut(&str, &str, Option<&Value>) -> Result<Value, String>) -> Result<Value, String> {
+    // All read and checked before the first is posted.
+    let mut files = Vec::new();
+    for p in args["posts"].as_array().filter(|p| !p.is_empty()).ok_or("posts: [{path, id?}]")? {
+        let path = p["path"].as_str().ok_or("posts: each its path")?;
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        if text.trim().is_empty() {
+            return Err(format!("{path}: empty"));
+        }
+        let id = match p["id"].as_str().filter(|i| !i.trim().is_empty()) {
+            Some(i) => Some(post_id(i).ok_or(format!("{i}: not a post's id or address"))?.to_string()),
+            None => None,
+        };
+        files.push((path.to_string(), text.trim().to_string(), id));
+    }
+    let thread = args["thread"].as_bool().unwrap_or(false);
+    let mut first: Option<String> = None;
+    let mut done = Vec::new();
+    for (path, mut text, id) in files {
+        if let Some(first) = first.as_ref().filter(|_| thread && !text.lines().any(|l| l.starts_with("<reply>"))) {
+            text = format!("<reply>{first}</reply>\n{text}");
+        }
+        let one = (|| {
+            let (id, how, r) = match id {
+                Some(id) => {
+                    let was = ask("GET", &format!("/api/posts/{id}"), None)?;
+                    // The post itself, or under `post`.
+                    let was = was.get("post").unwrap_or(&was);
+                    if was["text"].as_str().map(str::trim) == Some(text.as_str()) {
+                        (id, "unchanged", Value::Null)
+                    } else {
+                        let r = ask("PUT", &format!("/api/posts/{id}"), Some(&json!({ "text": text, "rev": was["rev"] })))?;
+                        (id, "changed", r)
+                    }
+                }
+                None => {
+                    let r = ask("POST", "/api/posts", Some(&json!({ "text": text })))?;
+                    let id = r["id"].as_str().ok_or("the site's answer: no id")?.to_string();
+                    (id, "posted", r)
+                }
+            };
+            Ok::<_, String>((id, how, r))
+        })();
+        match one {
+            Ok((id, how, r)) => {
+                let mut v = json!({ "path": path, "id": id, "url": format!("{site}/post/{id}"), "done": how });
+                if r["code"].as_array().is_some_and(|c| !c.is_empty()) {
+                    v["code_problems"] = r["code"].clone();
+                }
+                first.get_or_insert(id);
+                done.push(v);
+            }
+            Err(e) if done.is_empty() => return Err(format!("{path}: {e}")),
+            Err(e) => return Ok(json!({ "posts": done, "stopped": { "path": path, "error": e } })),
+        }
+    }
+    Ok(json!({ "posts": done }))
 }
 
 /// `warraft_previews` (see the module's header).
@@ -601,3 +706,7 @@ fn b64url(b: &[u8]) -> String {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "warraft.test.rs"]
+mod tests;

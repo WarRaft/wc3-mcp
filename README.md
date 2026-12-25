@@ -39,7 +39,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_split` `jass_rename` `code_move` `code_extract` `code_extract_local` `code_inline` `code_natives` `code_cut` `jass_build` `jass_natives` (the project's model kept between calls: `workspace()`); `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` (over the crate jass-state) |
-  | `warraft.rs` | `warraft_upload`, `warraft_previews`, `asset_add` |
+  | `warraft.rs` | `warraft_upload`, `warraft_post`, `warraft_previews`, `asset_add` |
   | `ui.rs` | `ui_start` `ui_frames` `ui_set` `ui_undo` `ui_shot` `ui_click` `ui_select` `ui_code` |
   | `editor.rs` | `editor_do` |
 
@@ -540,6 +540,13 @@ declare-before-call:
   can ask for either.
 
 ## Reference: WarRaft
+
+`warraft_post`: Markdown files on disk made posts of warraft.org as the
+user, their text sent as it is (`POST /api/posts`; with an `id`, `PUT`:
+nothing if the text is the same), `thread`: the others answer the first.
+All files are read before the first is posted; stopped by an error, it
+gives what was posted. The site's own Markdown: Writerside's folders are
+the site's `import_docs`.
 
 `warraft_previews`: models' previews made for warraft.org: a post's
 (`post`, right after `create_post`: its writer needs no right) or the
