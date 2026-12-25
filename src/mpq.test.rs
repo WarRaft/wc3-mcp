@@ -169,6 +169,8 @@ fn create_and_change() {
     )
     .unwrap();
     assert!(run("mpq_add", json!({"path": a, "name": "x.j"})).is_err());
+    // Every other file's checksums still its own.
+    assert_eq!(run("mpq_verify", json!({"path": a})).unwrap()["bad"], json!([]));
     let names: Vec<String> = run("mpq_list", json!({"path": a, "masks": ["*.j", "*.slk"]}))
         .unwrap()["files"]
         .as_array()
@@ -181,4 +183,33 @@ fn create_and_change() {
         run("mpq_read", json!({"path": a, "name": "Scripts\\b.j"})).unwrap()["text"],
         "bee"
     );
+}
+
+#[test]
+fn a_folder_packed_as_a_map_and_many_files_added() {
+    let dir = temp("folder");
+    let src = dir.join("root");
+    std::fs::create_dir_all(src.join("Units")).unwrap();
+    let players = [1, 1, 2].iter().enumerate().map(|(i, k)| w3i_rs::Player { number: i as i32, kind: *k, ..Default::default() }).collect();
+    let info = w3i_rs::Info { version: 25, name: "TRIGSTR_001".into(), flags: 0x7A, players, ..Default::default() };
+    std::fs::write(src.join("war3map.w3i"), info.to_bytes().unwrap()).unwrap();
+    std::fs::write(src.join("war3map.wts"), "STRING 1\n{\nThe Name\n}\n").unwrap();
+    std::fs::write(src.join("Units/a.slk"), "ID;P\nE\n").unwrap();
+    std::fs::write(src.join(".DS_Store"), "x").unwrap();
+    let a = dir.join("new.w3x").to_string_lossy().into_owned();
+    let r = run("mpq_create", json!({"path": a, "dir": src})).unwrap();
+    assert_eq!((r["files"].as_u64(), r["map"].as_bool()), (Some(3), Some(true)));
+    // The header: the name, the flags, the players a person can be.
+    let bytes = std::fs::read(&a).unwrap();
+    assert_eq!(&bytes[..17], b"HM3W\0\0\0\0The Name\0");
+    assert_eq!((bytes[17], bytes[21]), (0x7A, 2));
+    let more = dir.join("more");
+    std::fs::create_dir_all(more.join("Units")).unwrap();
+    for n in ["b.slk", "c.slk", "d.txt"] {
+        std::fs::write(more.join("Units").join(n), n).unwrap();
+    }
+    let r = run("mpq_add", json!({"path": a, "dir": more, "masks": ["Units/*.slk"]})).unwrap();
+    assert_eq!(r["added"], json!(["Units\\b.slk", "Units\\c.slk"]));
+    assert_eq!(run("mpq_verify", json!({"path": a})).unwrap()["bad"], json!([]));
+    assert!(run("mpq_add", json!({"path": a, "dir": more, "name": "x"})).is_err());
 }

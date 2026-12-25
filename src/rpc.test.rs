@@ -78,7 +78,21 @@ fn short_descriptions_and_help() {
     assert!(full.len() > code_fix["description"].as_str().unwrap().len());
     let r = call_tool("tool_help", json!({"task": "rename a function everywhere"}));
     let found: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
-    assert!(found.as_array().unwrap().iter().take(3).any(|t| t["name"] == "jass_rename"), "{found}");
+    assert!(found["tools"].as_array().unwrap().iter().take(3).any(|t| t["name"] == "jass_rename"), "{found}");
+    assert_eq!(found["steps"], Value::Null);
+    // A usual task: its steps, and the tools that do them among the first.
+    let r = call_tool("tool_help", json!({"task": "make a project from a map, take the script apart"}));
+    let found: Value = serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(found["steps"][0].as_str().unwrap().starts_with("project_new "), "{found}");
+    let names: Vec<&str> = found["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(names.contains(&"project_new") && !names.contains(&"blp_image"), "{names:?}");
+    // Every tool a flow names is one.
+    for (_, steps) in FLOWS {
+        for s in steps {
+            let first = s.split([' ', ':', ',']).next().unwrap();
+            assert!(all_tools().iter().any(|t| t["name"] == first), "{first}");
+        }
+    }
     let r = call_tool("tool_help", json!({"group": "code"}));
     assert!(r["content"][0]["text"].as_str().unwrap().contains("code_check"));
 }

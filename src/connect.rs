@@ -45,8 +45,40 @@ pub fn install() -> Result<Option<PathBuf>, String> {
     }
     let to = stable().ok_or_else(|| format!("no home folder (${HOME})"))?;
     install_from(&me, &to)?;
+    if let (Some(bin), Some(there)) = (me.parent().and_then(Path::parent), to.parent().and_then(Path::parent)) {
+        install_ujapi(&bin.join("ujapi"), &there.join("ujapi"))?;
+    }
     Ok(Some(to))
 }
+
+/// What of UjAPI `[test] ujapi=1` needs (`wc3_server::test_map`).
+const UJAPI: [&str; 3] = ["UjAPI.dll", "UjAPI.mpq", "Modules/AngelScript.dll"];
+
+/// The extension's UjAPI (`ujapi/` beside its `bin/`) copied beside the
+/// copy's `bin/` too, what differs of it: its natives and Test Map with it
+/// work from there as from the extension. Nothing when it isn't there.
+pub(crate) fn install_ujapi(from: &Path, to: &Path) -> Result<(), String> {
+    if !from.join(UJAPI[0]).is_file() || same_file(from, to) {
+        return Ok(());
+    }
+    for name in UJAPI {
+        let Ok(bytes) = std::fs::read(from.join(name)) else { continue };
+        let at = to.join(name);
+        if std::fs::read(&at).is_ok_and(|was| was == bytes) {
+            continue;
+        }
+        let dir = at.parent().ok_or("no folder")?;
+        std::fs::create_dir_all(dir).map_err(|e| format!("making {}: {e}", dir.display()))?;
+        // Written beside, then in its place whole.
+        let new = at.with_extension("new");
+        std::fs::write(&new, &bytes).and_then(|_| std::fs::rename(&new, &at)).map_err(|e| format!("writing {}: {e}", at.display()))?;
+    }
+    Ok(())
+}
+
+/// What an agent's user does after `.mcp.json` is made: a session reads
+/// it only as it starts.
+pub const NEXT: &str = "an AI agent sees the server wc3 only in a session started after this: restart it in the project's folder (Claude Code: run `claude` there) and approve the server wc3 when it asks";
 
 /// Whether a program of this name (without its extension) is `wc3`.
 pub(crate) fn is_wc3(stem: &str) -> bool {

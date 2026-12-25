@@ -32,11 +32,11 @@ pub fn tools() -> Value {
         },
         {
             "name": "project_build",
-            "description": "Builds a project's map (a [build] of its wc3.bni: `out=` where, `build/<name>.w3x` by default; `uglify=1` short names; `inline=1` one-line functions inlined; `dead_code=1` what nothing uses left out; `string_hash=1` StringHash of a literal worked out; `array_size=` the game's JASS_MAX_ARRAY_SIZE, 8192 unless a modified game has more): the map's files from its roots (the last that has a file wins; patches, .trg files, the project's code and wc3.bni left out), and war3map.j made anew of the map's files, its triggers (the project's .trg files, else the roots' war3map.wtg), the map's custom script (war3map.wct) and the project's code (vJASS, Zinc). When the first root is a map, the map built is a copy of it with the rest written in (a protected map's unnamed files stay). Gives where it was written, how many files, the script's lines; or every error, with its file and line, and nothing written.",
+            "description": "Builds a project's map (a [build] of its wc3.bni: `out=` where, `build/<name>.w3x` by default; `uglify=1` short names; `inline=1` one-line functions inlined; `dead_code=1` what nothing uses left out; `string_hash=1` StringHash of a literal worked out; `array_size=` the game's JASS_MAX_ARRAY_SIZE, 8192 unless a modified game has more): the map's files from its roots (the last that has a file wins; patches, .trg files, the project's code and wc3.bni left out), and war3map.j made anew of the map's files, its triggers (the project's .trg files, else the roots' war3map.wtg), the map's custom script (war3map.wct) and the project's code (vJASS, Zinc). When the first root is a map, the map built is a copy of it with the rest written in (a protected map's unnamed files stay). Gives where it was written, how many files, the script's lines; or every error, with its file and line, and nothing written. A map's own war3map.as (AngelScript, UjAPI's) is kept as its script with every file it includes; triggers or JASS beside it are an error. The minimap (war3mapMap.blp, war3map.mmp) is made anew: `keep=war3mapMap.blp,war3map.mmp` in [build] keeps the roots' own. `notes` says what was left out.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
                 "name": {"type": "string", "description": "The [build]'s name; the first one when left out"},
-                "compare": {"type": "string", "description": "An earlier build to compare the new script with (read before building, so the map about to be written over does): a map (its war3map.j or war3map.jvm) or a .j; `compare` in the answer: functions the same, changed, moved (renamed), only in one, and globals new, gone, of another type"},
+                "compare": {"type": "string", "description": "An earlier build to compare the new script with (read before building, so the map about to be written over does): a map (its war3map.j or war3map.jvm) or a .j; `compare` in the answer: functions the same, changed, moved (renamed), only in one, and globals new, gone, of another type; of a map in AngelScript its .as files, the same, changed, only in one"},
             }, "required": ["path"]},
         },
         {
@@ -125,7 +125,17 @@ fn info(args: &Value) -> Result<Value, String> {
         "manifest": manifest,
         "root": project.root,
         // Each game folder: which game, its version, whether Test Map runs it.
-        "games": project.game.iter().map(|g| wc3_server::game_folder::check(g)).collect::<Vec<_>>(),
+        // One that's no game by itself, over one that is, is a layer (UjAPI's
+        // files, a mod's), not a mistake.
+        "games": project.game.iter().map(|g| {
+            let mut c = wc3_server::game_folder::check(g);
+            if c["game"] == false && g.is_dir() && project.game.iter().any(|o| wc3_server::game_folder::is_game(o)) {
+                c["kind"] = json!("layer");
+                c["error"] = Value::Null;
+                c["note"] = json!("files over the game's, no game by itself");
+            }
+            c
+        }).collect::<Vec<_>>(),
         "game": project.game.iter().map(|p| place(p)).collect::<Vec<_>>(),
         "hd": project.hd,
         "de": project.de,
@@ -133,7 +143,7 @@ fn info(args: &Value) -> Result<Value, String> {
         "roots": project.roots.iter().map(|p| place(p)).collect::<Vec<_>>(),
         "sources": project.sources.iter().map(|g| g.text.clone()).collect::<Vec<_>>(),
         "exclude": project.exclude.iter().map(|g| g.text.clone()).collect::<Vec<_>>(),
-        "builds": project.builds.iter().map(|b| serde_json::json!({"name": b.name, "out": b.out(&project), "script": b.script.extension(), "uglify": b.uglify, "inline": b.inline, "dead_code": b.dead_code, "string_hash": b.string_hash})).collect::<Vec<_>>(),
+        "builds": project.builds.iter().map(|b| serde_json::json!({"name": b.name, "out": b.out(&project), "script": b.script.extension(), "uglify": b.uglify, "inline": b.inline, "dead_code": b.dead_code, "string_hash": b.string_hash, "keep": b.keep})).collect::<Vec<_>>(),
         "languages": languages,
         "lint": lint,
         "externals": project.externals.iter().map(|(t, argv)| json!({"name": t, "command": argv})).collect::<Vec<_>>(),
@@ -183,11 +193,28 @@ fn write(args: &Value) -> Result<Value, String> {
 #[path = "project.test.rs"]
 mod tests;
 
+/// The AngelScript files of a map (a file or a folder), by their names in
+/// lowercase; none when its script isn't AngelScript.
+fn angelscript_files(map: &Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let is = |n: &str| n.to_ascii_lowercase().ends_with(".as");
+    if wc3_server::map::angelscript_of(map).is_none() {
+        return Default::default();
+    }
+    if map.is_dir() {
+        return storm_rs::archive::folder_files(map).into_iter().flatten().filter(|(_, n)| is(n)).filter_map(|(p, n)| Some((n.to_lowercase(), std::fs::read(p).ok()?))).collect();
+    }
+    let Ok(a) = storm_rs::MpqArchive::open(map) else { return Default::default() };
+    a.list_files().into_iter().filter(|n| is(n)).filter_map(|n| Some((n.to_lowercase(), a.read_file(&n).ok()?))).collect()
+}
+
 fn build(args: &Value) -> Result<Value, String> {
     let at = PathBuf::from(arg_str(args, "path")?);
     crate::warraft::fetch(&at).map_err(|e| format!("the map's assets: {e}"))?;
     // The earlier script, read before the build writes over it.
+    let old_as = args.get("compare").and_then(Value::as_str).map(|c| angelscript_files(Path::new(c))).unwrap_or_default();
     let earlier = match args.get("compare").and_then(Value::as_str) {
+        // A map in AngelScript: file by file, below.
+        Some(_) if !old_as.is_empty() => None,
         Some(c) => {
             // Its script: war3map.j, or jvm's.
             let either = |read: &dyn Fn(&str) -> Result<Vec<u8>, String>| read("war3map.j").or_else(|e| read("war3map.jvm").map_err(|_| e));
@@ -205,6 +232,19 @@ fn build(args: &Value) -> Result<Value, String> {
     match wc3_server::build::build_at(&at, args.get("name").and_then(Value::as_str)) {
         Ok(b) => {
             let mut out = json!({"build": b.name, "out": b.out, "base": b.base, "files": b.files, "triggers": b.triggers, "script": b.script, "script_lines": b.script_lines, "notes": b.notes, "errors": b.errors});
+            if !old_as.is_empty() {
+                let new = angelscript_files(&b.out);
+                let (mut same, mut changed) = (0, Vec::new());
+                for (name, text) in &new {
+                    match old_as.get(name) {
+                        Some(o) if o == text => same += 1,
+                        Some(_) => changed.push(name),
+                        None => {}
+                    }
+                }
+                let only = |a: &std::collections::BTreeMap<String, Vec<u8>>, b: &std::collections::BTreeMap<String, Vec<u8>>| a.keys().filter(|k| !b.contains_key(*k)).cloned().collect::<Vec<_>>();
+                out["compare"] = json!({"files_same": same, "changed": changed, "only_new": only(&new, &old_as), "only_old": only(&old_as, &new)});
+            }
             if let Some(old) = earlier {
                 // The map's script, or the script itself (a project of code alone).
                 let new = if b.out.is_dir() {

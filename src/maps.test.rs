@@ -22,10 +22,15 @@ fn an_empty_project_its_map_made() {
     std::fs::create_dir_all(&p).unwrap();
     std::fs::write(p.join(".gitignore"), "notes.txt\nbuild/").unwrap();
     let r = run("project_new", json!({"path": p, "game": game})).unwrap();
-    assert_eq!(r["made"], json!(["wc3.bni", "root/", ".mcp.json"]));
+    assert_eq!(r["made"], json!(["wc3.bni", "root/", "wc3.local.bni", ".mcp.json"]));
+    assert!(r["agents"].as_str().unwrap().contains("restart"));
     assert!(std::fs::read_to_string(p.join(".mcp.json")).unwrap().contains("\"mcp\""));
     let text = std::fs::read_to_string(p.join("wc3.bni")).unwrap();
-    assert!(text.contains(&format!("game=\"{}\"", game.display())) && text.contains("[map]\nroot=root\n") && text.contains("// The map: its roots"), "{text}");
+    // The game's folder is this person's: not in the repository's file.
+    let local = std::fs::read_to_string(p.join("wc3.local.bni")).unwrap();
+    assert!(local.contains(&format!("[project]\ngame=\"{}\"", game.display())) && !text.contains("\ngame="), "{local}");
+    assert_eq!(wc3_server::project::load_with(&p, &text, &local).0.game, [game.clone()]);
+    assert!(!text.contains('{') && text.contains("[map]\nroot=root\n") && text.contains("// The map: its roots"), "{text}");
     assert_eq!(std::fs::read_to_string(p.join(".gitignore")).unwrap(), "notes.txt\nbuild/\n.DS_Store\n.wc3/\nwc3.local.bni\n");
     assert!(run("project_new", json!({"path": p})).unwrap_err().contains("a project already"));
     // No game there: World Editor's first map, Lordaeron's grass.
@@ -48,7 +53,10 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     std::fs::write(src.join("Units").join("a.slk"), "ID;P\nE\n").unwrap();
     let map = d.join("Hero.w3x");
     crate::mpq::call("mpq_create", &json!({"path": map, "dir": src})).unwrap().unwrap();
-    let r = run("project_new", json!({"path": d, "map": map})).unwrap();
+    assert!(run("project_new", json!({"path": d, "map": "None.w3x"})).unwrap_err().contains("no such map"));
+    // By its name in the folder.
+    let r = run("project_new", json!({"path": d, "map": "Hero.w3x"})).unwrap();
+    assert_eq!(r["moved"]["to"], json!(d.join("map.w3x")));
     // The original in .backup/ as YYYY-MM-DD_HH:MM:SS_Hero.w3x.
     let kept = r["made"][2].as_str().unwrap().to_string();
     let stamped = |s: &str, name: &str| s.len() == 20 + name.len() && s.as_bytes()[4] == b'-' && s.as_bytes()[10] == b'_' && s.as_bytes()[13] == b':' && s.ends_with(&format!("_{name}"));
@@ -71,7 +79,7 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     assert!(text.contains("[map]\nroot=root\n") && !text.contains("root=map.w3x") && text.matches("root=root").count() == 1, "{text}");
     // Emptied: removed, its copy in .backup/ first.
     let backup = PathBuf::from(r["backup"].as_str().unwrap());
-    assert!(!map.exists() && backup.exists() && stamped(&backup.file_name().unwrap().to_string_lossy(), "map.w3x"), "{r}");
+    assert!(!map.exists() && backup.exists() && backup == d.join(&kept), "{r}");
     std::fs::copy(&backup, &map).unwrap();
     // No folder root: root/ made, root=root right under the map, or under
     // its (listfile) over it; root/ has files: `overwrite`.
@@ -87,5 +95,33 @@ fn a_project_of_a_map_and_its_map_a_folder() {
     assert!(!d.join("(listfile)").exists() && !map.exists() && PathBuf::from(r["backup"].as_str().unwrap()).exists(), "{r}");
     std::fs::copy(&backup, &map).unwrap();
     assert!(run("project_new", json!({"path": d.join("x"), "map": map})).unwrap_err().contains("isn't in"));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A map of its author's AngelScript: its project is for UjAPI, and its
+/// build has the script.
+#[test]
+fn a_project_of_an_angelscript_map() {
+    let d = temp("angelscript");
+    let src = d.join("src");
+    std::fs::create_dir_all(src.join("Scripts")).unwrap();
+    std::fs::write(src.join("war3map.as"), "#include \"Scripts\\\\a.as\"\nvoid main() { }\n").unwrap();
+    std::fs::write(src.join("Scripts/a.as"), "void A() { }\n").unwrap();
+    std::fs::write(src.join("war3map.w3i"), w3i_rs::Info { version: 25, ..Default::default() }.to_bytes().unwrap()).unwrap();
+    let map = d.join("Fight.w3x");
+    crate::mpq::call("mpq_create", &json!({"path": map, "dir": src})).unwrap().unwrap();
+    let r = run("project_new", json!({"path": d, "map": map})).unwrap();
+    assert_eq!(r["angelscript"], true);
+    let text = std::fs::read_to_string(d.join("wc3.bni")).unwrap();
+    let (project, issues) = wc3_server::project::load(&d, &text);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert!(project.test.ujapi && project.builds[0].script.extension() == "as", "{text}");
+    let b = crate::project::call("project_build", &json!({"path": d})).unwrap().unwrap();
+    assert_eq!((b["script"].as_str(), &b["errors"]), (Some("war3map.as"), &json!([])), "{b}");
+    // Compared with the map as it was, file by file.
+    run("map_to_folder", json!({"path": d.join("map.w3x")})).unwrap();
+    std::fs::write(d.join("root/Scripts/a.as"), "void A() { int x; }\n").unwrap();
+    let b = crate::project::call("project_build", &json!({"path": d, "compare": r["moved"]["kept_as_it_was"]})).unwrap().unwrap();
+    assert_eq!(b["compare"], json!({"files_same": 1, "changed": ["scripts\\a.as"], "only_new": [], "only_old": []}), "{b}");
     let _ = std::fs::remove_dir_all(&d);
 }

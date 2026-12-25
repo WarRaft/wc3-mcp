@@ -13,7 +13,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
 - **Code:** `src/rpc.rs` (`initialize`, `ping`, `tools/list` with each
   tool's first sentence, `tool_help` with the whole texts, `tools/call`
   refusing a parameter a tool hasn't with the likely one), `src/connect.rs`
-  (`wc3` copied to `~/.wc3/bin`, `.mcp.json` naming it), `src/source.rs` (a file from disk or inside an archive;
+  (`wc3` copied to `~/.wc3/bin`, the extension's UjAPI to `~/.wc3/ujapi`, `.mcp.json` naming it), `src/source.rs` (a file from disk or inside an archive;
   the layers a call reads the game through); one module per family, each tool's schema and description in it:
 
   | module | tools |
@@ -131,8 +131,8 @@ game's own list, say).
 | `mpq_read`    | one file: UTF-8 text as text, from `offset`, up to 200,000 bytes at a time (`more` says there's more); anything else as its size and the hex of up to 4096 bytes |
 | `mpq_extract` | files into a folder on disk, the name's `\` parts as folders; a name that would leave it (`..\x`) is skipped and reported |
 | `mpq_verify`  | the files that fail the CRC32 / MD5 of `(attributes)` or their sector CRCs |
-| `mpq_create`  | a new archive of every file under a folder, with `(listfile)` and `(attributes)`; never overwrites |
-| `mpq_add`     | adds or replaces a file, from a file on disk (`file`) or text (`text`) |
+| `mpq_create`  | a new archive of every file under a folder, with `(listfile)` and `(attributes)`; a `.w3x`/`.w3m` with a map's `HM3W` header made of the folder's `war3map.w3i` (the folder packed as it is, `map_to_folder`'s way back); hidden files left out; never overwrites |
+| `mpq_add`     | adds or replaces a file, from a file on disk (`file`) or text (`text`); or many at once: a folder's (`dir`), all or those of `masks` |
 | `mpq_remove`  | removes files by name |
 | `mpq_rename`  | renames a file |
 | `casc_list`   | the files of a Reforged install's CASC storage (`casc-rs`) by their root's names (`War3.w3mod:...`, the HD ones `War3.w3mod:_HD.w3mod:...`), whether each is on disk; filtered, paged |
@@ -411,7 +411,7 @@ or `game` and `roots`:
 | `blp_image` | a texture as a PNG picture and what it is (BLP1/BLP2 JPEG, palette, DXT; DDS; TGA; `war3map.shd`): version, encoding, alpha bits, its mips; from disk, inside a map, or through the layers as the game finds a texture (`.dds .tga .blp`); a mip of up to 1024 a side unless `mip` |
 | `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs: as ijl15.dll writes it, to the byte): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
 | `image_edit` | a picture edited as the image viewer's Edit does, the operations in order (crop, trim, square, rotate, flip, resize, pow2), written as BLP, PNG, TGA or JPEG by the path's extension; gives back the picture |
-| `project_new` | a project in a folder, as the extension's New Project: `wc3.bni` saying what each section is for (the extension's template), `map/`, `src/`, `icons/`; or of a map in it, the map its root |
+| `project_new` | a project in a folder, as the extension's New Project: `wc3.bni` saying what each section is for (the extension's template), `root/`, the game's folder in `wc3.local.bni`; or of a map in it (its path, or its name there), the map its root, `moved` saying where it went; a map in AngelScript: `script=as`, `ujapi=1` |
 | `map_new` | a new map's World Editor files in a root: a tileset's, its ground tile, its size, classic or Reforged by the project's game |
 | `map_info` | a map's `HM3W` header (what the lobby shows) and its named and nameless files |
 | `map_names` | a protected map's files' names found again (`deep`: every string with every extension), its `(listfile)` written when asked |

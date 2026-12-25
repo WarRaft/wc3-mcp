@@ -50,7 +50,7 @@ fn initialize(params: &Value) -> Value {
         "protocolVersion": version,
         "capabilities": {"tools": {}},
         "serverInfo": {"name": "wc3-mcp", "version": crate::version()},
-        "instructions": "tools/list gives each tool's first sentence; tool_help gives the whole texts (names), the tools for a task (task) or a group (group: code, mpq, obj ...). Warcraft III files. Projects (wc3.bni: a map's game folders, roots, code): \
+        "instructions": "A map to work on, first to last: project_new (path, map, game), map_to_folder (its files into root/), project_info, code_check, project_build. tools/list gives each tool's first sentence; tool_help gives the whole texts (names), the tools for a task (task) or a group (group: code, mpq, obj ...). Warcraft III files. Projects (wc3.bni: a map's game folders, roots, code): \
             the tools that need the game's files (names, UI\\TriggerData.txt, metadata) take `game` and `roots`, \
             and without them the settings of the project of the file they work on (the nearest wc3.bni above it, \
             or `project`); project_info shows a project's settings and where the editor's files come from, \
@@ -184,6 +184,37 @@ fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
         .unwrap_or_else(|| crate::slk::call(name, &args))
 }
 
+/// Tasks that take several tools: the words they're asked by, and the
+/// steps (`tool_help`'s `task` gives the one meant).
+const FLOWS: [(&str, &[&str]); 3] = [
+    (
+        "make project from existing map take apart script files folder check build convert",
+        &[
+            "project_new {path: the folder the map is in, map: its name there, game: the game's folder}: wc3.bni; the map renamed map.w3x, its copy in .backup/",
+            "map_names {path: map.w3x, write: true}: only when map_info says files have no name (a protected map)",
+            "map_to_folder {path: map.w3x}: its files into root/, for version control",
+            "project_info {path}: the game's folders, roots, builds and `problems`",
+            "code_check {path}: the code's problems; trg_extract and jass_split take triggers and a big war3map.j apart into files",
+            "project_build {path, compare: the copy in .backup/}: the map in build/, what differs from the old script; read its `errors` and `notes`",
+            "mpq_verify {path: build/map.w3x}; test_map only when the user asks",
+        ],
+    ),
+    (
+        "new empty map create terrain place units start",
+        &[
+            "project_new {path, game}: an empty project",
+            "map_new {project, width, height, tileset}: the map's files in root/",
+            "w3e_brush and w3e_tiles for the ground, doo_new for units and doodads, w3i_text and w3i_write for its name and players",
+            "map_derive: its pathing and minimap again",
+            "code_check, then project_build",
+        ],
+    ),
+    (
+        "pack archive folder files map back unchanged",
+        &["mpq_create {path: new.w3x, dir}: the folder as it is, with a map's header, nothing built", "mpq_add {path, dir, masks}: many files over a map's own", "mpq_verify {path}"],
+    ),
+];
+
 /// Every tool, as each module gives it (whole descriptions), made once.
 fn all_tools() -> &'static [Value] {
     static ALL: std::sync::OnceLock<Vec<Value>> = std::sync::OnceLock::new();
@@ -240,7 +271,7 @@ fn listed() -> Value {
         .collect();
     out.push(json!({
         "name": "tool_help",
-        "description": "Tools' whole descriptions (tools/list gives each its first sentence): `names` some tools' whole texts; `task` the tools fit for a task, by its words; `group` a group's tools (code, jass, map, mpq, obj, trg, w3e ...: a name's first part).",
+        "description": "Tools' whole descriptions (tools/list gives each its first sentence): `names` some tools' whole texts; `task` the tools fit for a task, by its words, and for a usual one (a project of a map, a new map, a folder packed) its steps in order; `group` a group's tools (code, jass, map, mpq, obj, trg, w3e ...: a name's first part).",
         "inputSchema": {"type": "object", "properties": {
             "names": {"type": "array", "items": {"type": "string"}, "description": "Tools whose whole description to give."},
             "task": {"type": "string", "description": "What is to be done, in words: the tools whose texts have most of them, best first (10)."},
@@ -314,19 +345,44 @@ fn tool_help(args: &Value) -> Result<Value, String> {
             .filter(|w| w.len() > 2)
             .map(|w| stem(&w.to_lowercase()))
             .collect();
-        let mut scored: Vec<(usize, &Value)> = all
+        type Words = std::collections::HashSet<String>;
+        let stems = |text: &str| -> Words { text.to_lowercase().split(|c: char| !c.is_alphanumeric()).map(stem).collect() };
+        // Each tool's words: its name's, its first sentence's, the rest's.
+        let texts: Vec<(Words, Words, Words)> = all
             .iter()
             .map(|t| {
-                let text = format!("{} {}", t["name"].as_str().unwrap_or("").replace('_', " "), t["description"].as_str().unwrap_or("")).to_lowercase();
-                let have: std::collections::HashSet<String> = text.split(|c: char| !c.is_alphanumeric()).map(stem).collect();
-                (words.iter().filter(|w| have.contains(*w)).count(), t)
+                let full = t["description"].as_str().unwrap_or("");
+                (stems(&t["name"].as_str().unwrap_or("").replace('_', " ")), stems(&short(full)), stems(full))
             })
-            .filter(|(n, _)| *n > 0)
             .collect();
-        scored.sort_by(|a, b| b.0.cmp(&a.0));
-        return Ok(Value::Array(
-            scored.iter().take(10).map(|(_, t)| json!({"name": t["name"], "description": short(t["description"].as_str().unwrap_or(""))})).collect(),
-        ));
+        // A word few tools have tells more ("the", "map" nearly nothing);
+        // in the name most, then what the tool is first of all.
+        let weight = |w: &String| (all.len() as f64 / (1 + texts.iter().filter(|(n, _, d)| n.contains(w) || d.contains(w)).count()) as f64).ln().max(0.0);
+        let mut scored: Vec<(f64, &Value)> = all
+            .iter()
+            .zip(&texts)
+            .map(|(t, (name, first, rest))| {
+                let place = |w: &String| if name.contains(w) { 3.0 } else if first.contains(w) { 2.0 } else if rest.contains(w) { 1.0 } else { 0.0 };
+                (words.iter().map(|w| place(w) * weight(w)).sum(), t)
+            })
+            .filter(|(n, _)| *n > 0.0)
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // The way through several tools, when the task is one of ours.
+        let steps = FLOWS
+            .iter()
+            .map(|(about, steps)| (stems(about).iter().filter(|w| w.len() > 2 && words.contains(w)).count(), steps))
+            .filter(|(n, _)| *n >= 2)
+            .max_by_key(|(n, _)| *n)
+            .map(|(_, s)| *s);
+        // The steps' tools first, then the words' best.
+        let named = |t: &Value, step: &str| t["name"].as_str().is_some_and(|n| step.starts_with(n) && !step[n.len()..].starts_with(|c: char| c == '_' || c.is_alphanumeric()));
+        let mut tools: Vec<&Value> = steps.into_iter().flatten().filter_map(|s| all.iter().find(|t| named(t, s))).collect();
+        tools.extend(scored.iter().map(|(_, t)| *t));
+        let mut seen = std::collections::HashSet::new();
+        tools.retain(|t| seen.insert(t["name"].as_str()));
+        let tools: Vec<Value> = tools.iter().take(10).map(|t| json!({"name": t["name"], "description": short(t["description"].as_str().unwrap_or(""))})).collect();
+        return Ok(json!({"steps": steps, "tools": tools}));
     }
     Err("tool_help takes `names`, `task` or `group`".into())
 }

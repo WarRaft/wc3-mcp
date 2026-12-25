@@ -52,3 +52,23 @@ fn the_extensions_binaries_are_wc3() {
         assert!(!is_wc3(stem), "{stem}");
     }
 }
+
+#[test]
+fn ujapi_goes_with_the_copy() {
+    let dir = scratch("ujapi");
+    let (from, to) = (dir.join("ext/ujapi"), dir.join("home/ujapi"));
+    // None with it: nothing made.
+    install_ujapi(&from, &to).unwrap();
+    assert!(!to.exists());
+    std::fs::create_dir_all(from.join("Modules")).unwrap();
+    for name in UJAPI {
+        std::fs::write(from.join(name), name).unwrap();
+    }
+    std::fs::write(from.join("Modules/FastMenu.dll"), "x").unwrap();
+    install_ujapi(&from, &to).unwrap();
+    std::fs::write(from.join("UjAPI.mpq"), "newer").unwrap();
+    install_ujapi(&from, &to).unwrap();
+    assert_eq!(std::fs::read(to.join("UjAPI.mpq")).unwrap(), b"newer");
+    assert!(to.join("Modules/AngelScript.dll").is_file() && !to.join("Modules/FastMenu.dll").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

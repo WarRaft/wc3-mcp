@@ -83,7 +83,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "mpq_create",
-            "description": "Makes a new MPQ archive (or map) of every file under a folder on disk, each named by its path relative to the folder, with a (listfile) and (attributes). Refuses to overwrite an existing file.",
+            "description": "Makes a new MPQ archive (or map) of every file under a folder on disk, each named by its path relative to the folder, with a (listfile) and (attributes). A .w3x or .w3m gets a map's HM3W header, made of the folder's war3map.w3i: the folder packed as it is, nothing built (map_to_folder's way back; project_build builds). Hidden files (.DS_Store) are left out. Refuses to overwrite an existing file.",
             "inputSchema": {
                 "type": "object",
                 "properties": {"path": archive, "dir": {"type": "string", "description": "The folder whose files go in"}},
@@ -92,7 +92,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "mpq_add",
-            "description": "Adds a file to an MPQ archive or map, or replaces it: from a file on disk (`file`) or from text (`text`), compressed.",
+            "description": "Adds files to an MPQ archive or map, or replaces them, compressed: one, `name`, from a file on disk (`file`) or from text (`text`); or many at once, a folder's (`dir`), each named by its path in it, all or those of `masks`.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -100,8 +100,10 @@ pub fn tools() -> Value {
                     "name": {"type": "string", "description": "Its name inside: war3map.j, Units\\UnitBalance.slk"},
                     "file": {"type": "string", "description": "A file on disk to add"},
                     "text": {"type": "string", "description": "Text to add, as UTF-8"},
+                    "dir": {"type": "string", "description": "A folder whose files to add, instead of name"},
+                    "masks": {"type": "array", "items": {"type": "string"}, "description": "With dir: which of its files, by their names in the archive (Units\\*.slk, war3map.as); all when left out"},
                 },
-                "required": ["path", "name"],
+                "required": ["path"],
             },
         },
         {
@@ -320,22 +322,42 @@ fn verify(a: &MpqArchive, args: &Value) -> Result<Value, String> {
     Ok(json!({"checked": found.len(), "bad": bad}))
 }
 
+/// The files of `dir` for an archive, and their names in it: not hidden
+/// ones nor an archive's own (`(listfile)` ...), of `masks` when there are.
+fn folder(dir: &Path, masks: &[String]) -> Result<Vec<(std::path::PathBuf, String)>, String> {
+    let masks: Vec<String> = masks.iter().map(|m| mpq_name(m)).collect();
+    let mut files = storm_rs::archive::folder_files(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    files.retain(|(_, n)| {
+        !n.split('\\').any(|p| p.starts_with('.'))
+            && !["(listfile)", "(attributes)", "(signature)"].iter().any(|o| n.eq_ignore_ascii_case(o))
+            && (masks.is_empty() || masks.iter().any(|m| storm_rs::file::check_wildcard(n, m)))
+    });
+    Ok(files)
+}
+
 fn create(args: &Value) -> Result<Value, String> {
     let archive = string(args, "path")?;
     let dir = Path::new(string(args, "dir")?);
     if Path::new(archive).exists() {
         return Err(format!("{archive}: already exists"));
     }
-    let count = storm_rs::archive::folder_files(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .len();
-    MpqArchiveBuilder::new(archive)
-        .options(MpqCreateOptions::v1().create_attributes(true))
-        .add_folder(dir)
-        .map_err(|e| format!("{}: {e}", dir.display()))?
-        .build()
-        .map_err(|e| format!("{archive}: {e}"))?;
-    Ok(json!({"path": archive, "files": count}))
+    let files = folder(dir, &[])?;
+    let read = |name: &str| files.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)).and_then(|(p, _)| std::fs::read(p).ok());
+    let map = wc3_server::map::is_map_name(Path::new(archive));
+    let mut builder = MpqArchiveBuilder::new(archive).options(MpqCreateOptions::v1().create_attributes(true));
+    // A map's header, the lobby's name, flags and players.
+    let mut note = Value::Null;
+    if map {
+        builder = builder.prefix(wc3_server::build::map_header(&read));
+        if read("war3map.w3i").is_none() {
+            note = json!("no war3map.w3i in the folder: the map's header has no name and no players");
+        }
+    }
+    for (path, name) in &files {
+        builder = builder.add_file(name.clone(), std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?);
+    }
+    builder.build().map_err(|e| format!("{archive}: {e}"))?;
+    Ok(json!({"path": archive, "files": files.len(), "map": map, "note": note}))
 }
 
 /// Opens `archive` for changing, lets `change` do it, and writes it back.
@@ -354,6 +376,22 @@ fn change(
 }
 
 fn add(args: &Value) -> Result<Value, String> {
+    if let Some(dir) = args.get("dir").and_then(Value::as_str) {
+        if ["name", "file", "text"].iter().any(|k| args.get(k).is_some()) {
+            return Err("`dir` adds a folder's files by their paths in it: no `name`, `file` or `text` with it".into());
+        }
+        let files = folder(Path::new(dir), &strings(args, "masks"))?;
+        if files.is_empty() {
+            return Err(format!("{dir}: no files in it (of `masks`)"));
+        }
+        change(args, |w| {
+            files.iter().try_for_each(|(path, name)| {
+                let data = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+                w.add_file(name, &data, &AddFileOptions::default()).map_err(|e| format!("{name}: {e}"))
+            })
+        })?;
+        return Ok(json!({"added": files.iter().map(|(_, n)| n).collect::<Vec<_>>(), "count": files.len()}));
+    }
     let name = mpq_name(string(args, "name")?);
     let data = match (
         args.get("file").and_then(Value::as_str),

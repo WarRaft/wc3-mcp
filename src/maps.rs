@@ -23,11 +23,11 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "project_new",
-            "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]) and root/, its root (map_new makes a map's files there). With `map` (a .w3x/.w3m in the folder): the map as it was kept in .backup/, the project's own copy map.w3x (map.w3m) the lowest root, root/ over it (map_to_folder takes its files out into root/). .gitignore made or the lines it lacks added: .DS_Store, build/, .wc3/, wc3.local.bni; with a map .backup/, and map.w3x itself over 90 MB. A folder that's a project already, a map in .backup/, a game folder that isn't one: errors.",
+            "description": "Makes a project in a folder, as the extension's New Project does: wc3.bni saying what each section is for ([project] game=, [map] root=, [code] sources=, [build], [icons], [test]) and root/, its root (map_new makes a map's files there). With `map` (a .w3x/.w3m in the folder): the map as it was kept in .backup/, the project's own copy map.w3x (map.w3m) the lowest root, root/ over it (map_to_folder takes its files out into root/). .gitignore made or the lines it lacks added: .DS_Store, build/, .wc3/, wc3.local.bni; with a map .backup/, and map.w3x itself over 90 MB. The game's folder is written in wc3.local.bni (one person's own, out of the repository). A map whose script is AngelScript (war3map.as): [build] script=as and [test] ujapi=1. `moved` in the answer: where the map went and its copy. A folder that's a project already, a map in .backup/, a game folder that isn't one: errors.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project's folder (made when missing)"},
                 "game": {"type": "string", "description": "The game's folder (Warcraft III 1.26, a Reforged install, UjAPI: War3.mpq, War3x.mpq, War3Patch.mpq or .build.info in it); left out, a comment says where it goes"},
-                "map": {"type": "string", "description": "A map in the folder to make the project of"},
+                "map": {"type": "string", "description": "A map in the folder to make the project of: its path, or its name in the folder"},
             }, "required": ["path"]},
         },
         {
@@ -109,14 +109,22 @@ fn value(v: &str) -> String {
 }
 
 /// `wc3.bni`'s text, the template filled.
-pub fn manifest(game: Option<&str>, roots: &[&str], code: Option<&str>, icons: bool) -> String {
+/// `angelscript`: the map's script is its author's AngelScript, for UjAPI.
+pub fn manifest(game: Option<&str>, roots: &[&str], code: Option<&str>, icons: bool, angelscript: bool) -> String {
     let roots = if roots.is_empty() { "// root=root".to_string() } else { roots.iter().map(|r| format!("root={}", value(r))).collect::<Vec<_>>().join("\n") };
     TEMPLATE
         .replace("{game}", &game.map_or("// game=\"C:/Games/Warcraft III\"".into(), |g| format!("game={}", value(g))))
         .replace("{root}", &roots)
         .replace("{code}", &code.map_or("// sources=src".into(), |c| format!("sources={}", value(c))))
+        .replace("{script}", if angelscript { AS_BUILD } else { "" })
+        .replace("{test}", if angelscript { AS_TEST } else { "// [test]" })
         .replace("{icons}", if icons { "source=icons" } else { "// source=icons" })
 }
+
+/// `[build]`'s and `[test]`'s lines of a map in AngelScript (the
+/// extension's `project-new.js` writes the same).
+const AS_BUILD: &str = "// The map's own war3map.as is its script: kept, with what it includes.\nscript=as\n";
+const AS_TEST: &str = "// The map's script is AngelScript, which only UjAPI runs.\n[test]\nujapi=1";
 
 /// The project's folder root (the map's files).
 const ROOT: &str = "root";
@@ -126,6 +134,9 @@ const BACKUP: &str = ".backup";
 const IGNORED: [&str; 4] = [".DS_Store", "build/", ".wc3/", wc3_server::project::LOCAL];
 /// A map this big stays out of version control (GitHub refuses over 100 MB).
 const BIG: u64 = 90 << 20;
+
+/// What a new `wc3.local.bni` begins with (the extension's `project.js`).
+const LOCAL_HEAD: &str = "// My own settings of this project, kept out of the repository (.gitignore).\n// A section here replaces the same section of wc3.bni whole.\n";
 
 /// `.gitignore` made, or the lines it lacks added (its own kept).
 fn ignore(project: &Path, lines: &[String]) -> std::io::Result<()> {
@@ -152,9 +163,16 @@ fn project_new(args: &Value) -> Result<Value, String> {
     }
     let io = |e: std::io::Error| e.to_string();
     let mut ignored: Vec<String> = IGNORED.iter().map(|s| s.to_string()).collect();
+    let (mut angelscript, mut moved) = (false, Value::Null);
     let (made, roots): (Vec<String>, Vec<String>) = match args.get("map").and_then(Value::as_str) {
         Some(map) => {
-            let map = Path::new(map);
+            // As given, else by the project's folder.
+            let given = Path::new(map);
+            let within = folder.join(given);
+            let map = if !given.is_file() && within.is_file() { within.as_path() } else { given };
+            if !map.is_file() {
+                return Err(format!("{}: no such map (a path of its own, or one in {})", given.display(), folder.display()));
+            }
             let name = map.file_name().map(|n| n.to_string_lossy().into_owned()).ok_or("`map` has no name")?;
             if map.parent().and_then(|p| p.file_name()).is_some_and(|n| n == BACKUP) {
                 return Err(format!("{} is a backup a project keeps as the map was", map.display()));
@@ -170,6 +188,8 @@ fn project_new(args: &Value) -> Result<Value, String> {
             }
             // The original kept as it was; the project's own copy the lowest root.
             let backup = back_up(&folder, map, false)?;
+            angelscript = wc3_server::map::angelscript_of(map).is_some();
+            moved = json!({"from": map, "to": if same { map.to_path_buf() } else { folder.join(&base) }, "kept_as_it_was": backup, "note": if same { "the project's map is the map itself; its copy as it was is in .backup/, out of version control" } else { "the map was renamed: its old path is gone (deleted, to git, when it was in it); its copy as it was is in .backup/, out of version control" }});
             if !same {
                 std::fs::rename(map, folder.join(&base)).map_err(io)?;
             }
@@ -184,21 +204,34 @@ fn project_new(args: &Value) -> Result<Value, String> {
     };
     std::fs::create_dir_all(folder.join(ROOT)).map_err(io)?;
     let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
-    std::fs::write(&manifest_file, manifest(game, &roots, None, false)).map_err(io)?;
+    // A game elsewhere on this computer is this person's: in wc3.local.bni.
+    let own = game.filter(|g| Path::new(g).is_absolute());
+    std::fs::write(&manifest_file, manifest(game.filter(|_| own.is_none()), &roots, None, false, angelscript)).map_err(io)?;
+    if let Some(g) = own {
+        let local = folder.join(wc3_server::project::LOCAL);
+        std::fs::write(&local, format!("{LOCAL_HEAD}\n[project]\ngame={}\n", value(g))).map_err(io)?;
+    }
     ignore(&folder, &ignored).map_err(io)?;
     // An AI agent in the project finds the server: `.mcp.json` names `wc3`
     // where no update moves it (`crate::connect`).
     let mut made = made;
+    if own.is_some() {
+        made.push(wc3_server::project::LOCAL.into());
+    }
     let mut connect = Vec::new();
+    let mut restart = Value::Null;
     match crate::connect::mcp_json(&folder) {
-        Ok(true) => made.push(".mcp.json".into()),
+        Ok(true) => {
+            made.push(".mcp.json".into());
+            restart = json!(crate::connect::NEXT);
+        }
         Ok(false) => {}
         Err(e) => connect.push(e),
     }
     if let Err(e) = crate::connect::install() {
         connect.push(format!(".mcp.json names {}, which isn't there: {e}", crate::connect::command()));
     }
-    Ok(json!({"project": folder, "made": made, "warnings": connect, "next": if args.get("map").is_some() { "map_to_folder to take the map's files out into root/" } else { "map_new to make its map in root/" }}))
+    Ok(json!({"project": folder, "made": made, "moved": moved, "angelscript": angelscript, "warnings": connect, "agents": restart, "next": if args.get("map").is_some() { "map_to_folder to take the map's files out into root/" } else { "map_new to make its map in root/" }}))
 }
 
 /// One of the project's roots, by `[map] root=`'s spelling or its path.
@@ -362,6 +395,12 @@ fn back_up(project: &Path, map: &Path, ignored: bool) -> Result<PathBuf, String>
     let stamp = chrono::Local::now().format(if cfg!(windows) { "%Y-%m-%d_%H-%M-%S" } else { "%Y-%m-%d_%H:%M:%S" }).to_string();
     let stem = map.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let ext = map.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    // One the same there already (project_new's, a minute ago): it's enough.
+    let size = |p: &Path| std::fs::metadata(p).map(|m| m.len()).ok();
+    let there = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file() && size(p) == size(map));
+    if let Some(same) = there.into_iter().find(|p| std::fs::read(p).ok() == std::fs::read(map).ok()) {
+        return Ok(same);
+    }
     let mut to = dir.join(format!("{stamp}_{stem}{ext}"));
     let mut n = 2;
     while to.exists() {
