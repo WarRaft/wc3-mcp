@@ -1,5 +1,5 @@
-//! The shadow map tool, on `shd-rs`: `war3map.shd`, where trees and
-//! buildings cast shadow on the ground, 16 cells to a terrain cell. The
+//! The shadow map tool, on `shd-rs`: `war3map.shd`, where the
+//! terrain and the doodads with `shadow` cast one, 16 cells to a terrain cell. The
 //! file has no header: its size is the terrain's, from the
 //! `war3map.w3e` beside it. Read from disk (`path`) or from inside a map
 //! (`archive`, `war3map.shd` by default).
@@ -16,7 +16,7 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "shd_image",
-            "description": "A picture of a map's shadow map (war3map.shd), a PNG, north up: dark where trees and buildings cast shadow. Its size comes from war3map.w3e beside it (4 x 4 cells per terrain cell). `scale`: pixels per cell (default: so that the picture is at least 512 across, at most 4096).",
+            "description": "A picture of a map's shadow map (war3map.shd), a PNG, north up: dark where the terrain and the doodads with `shadow` cast one. Its size comes from war3map.w3e beside it (4 x 4 cells per terrain cell). `scale`: pixels per cell (default: so that the picture is at least 512 across, at most 4096).",
             "inputSchema": {"type": "object", "properties": {
                 "path": path_schema("war3map.shd", "The shadow map"),
                 "archive": archive_schema(),

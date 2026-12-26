@@ -121,10 +121,10 @@ pub fn tools() -> Value {
         },
         {
             "name": "map_derive",
-            "description": "Makes again what World Editor makes on save from the rest of a project's map, after the terrain or what's placed changed (w3e_brush, w3e_tiles, w3e_set, doo_new, doo_set ...): war3map.wpm (the pathing: the ground's, the cliffs', the doodads' and buildings' pathing textures; made anew, so pathing painted by hand is lost: leave `pathing` out to keep it), war3mapMap.blp (the minimap's picture) and war3map.mmp (its icons: gold mines, neutral buildings, start locations); the pathing written where it came from, the minimap's into the project's .generated (in its .gitignore: what's made of the map's files lives there alone; a build makes them anew). war3map.shd (the baked shadows of World Editor) is not made, nor by the editor's save: it stays as it is, and wc3-run draws its own shadows, not it. The same code as the wc3-rs editor's save.",
+            "description": "Makes again what World Editor makes on save from the rest of a project's map, after the terrain or what's placed changed (w3e_brush, w3e_tiles, w3e_set, doo_new, doo_set ...): war3map.wpm (the pathing: the ground's, the cliffs', the doodads' and buildings' pathing textures; made anew, so pathing painted by hand is lost: leave `pathing` out to keep it), war3mapMap.blp (the minimap's picture), war3map.mmp (its icons: gold mines, neutral buildings, start locations) and war3map.shd (the shadows of the terrain and of the doodads with `shadow`, cell for cell as World Editor's Calculate Shadows bakes them); the pathing written where it came from, the rest into the project's .generated (in its .gitignore: what's made of the map's files lives there alone; a build makes them anew). The original game draws war3map.shd, wc3-run its own shadows: a build leaves it out of a map that's wc3-run's alone (script=jvm; script=as without UjAPI). The same code as the wc3-rs editor's save.",
             "inputSchema": {"type": "object", "properties": {
                 "project": {"type": "string", "description": "The project's folder (its wc3.bni)"},
-                "what": {"type": "array", "items": {"type": "string", "enum": ["pathing", "minimap", "icons"]}, "description": "What to make (default all three)"},
+                "what": {"type": "array", "items": {"type": "string", "enum": ["pathing", "minimap", "icons", "shadows"]}, "description": "What to make (default all of it)"},
                 "into": {"type": "string", "description": "A root of the project's map (as [map] root= names it, or its path) to write a file none of the roots has into; without it, such a file is an error that names them"},
             }, "required": ["project"]},
         },
@@ -297,20 +297,23 @@ fn into(args: &Value, project: &std::path::Path) -> Result<Option<std::path::Pat
     Ok(Some(root))
 }
 
+/// What `map_derive` makes.
+const WHAT: [&str; 4] = ["pathing", "minimap", "icons", "shadows"];
+
 fn derive(args: &Value) -> Result<Value, String> {
     let root = std::path::PathBuf::from(crate::source::arg_str(args, "project")?);
     let what: Vec<&str> = match args.get("what").and_then(Value::as_array) {
         Some(l) => l.iter().filter_map(Value::as_str).collect(),
-        None => vec!["pathing", "minimap", "icons"],
+        None => WHAT.to_vec(),
     };
-    if let Some(w) = what.iter().find(|w| !["pathing", "minimap", "icons"].contains(w)) {
-        return Err(format!("`what` {w:?}: pathing, minimap or icons"));
+    if let Some(w) = what.iter().find(|w| !WHAT.contains(w)) {
+        return Err(format!("`what` {w:?}: pathing, minimap, icons or shadows"));
     }
     let mut s = wc3_editor::session::Session::open(&root)?;
     s.draw();
     s.save_into = into(args, &root)?;
     let has = |w: &str| what.contains(&w);
-    let written = s.derive(has("pathing"), has("minimap"), has("icons"))?;
+    let written = s.derive(has("pathing"), has("minimap"), has("icons"), has("shadows"))?;
     Ok(json!({"written": written}))
 }
 

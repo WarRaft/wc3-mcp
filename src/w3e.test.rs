@@ -230,7 +230,8 @@ fn what_world_editor_makes_on_save_made_again() {
     assert!(run("map_derive", json!({"project": dir})).unwrap_err().contains("say where"));
     assert!(run("map_derive", json!({"project": dir, "into": "elsewhere"})).unwrap_err().contains("not a root"));
     let out = run("map_derive", json!({"project": dir, "into": "map"})).unwrap();
-    assert_eq!(out["written"].as_array().unwrap().len(), 3, "{out}");
+    assert_eq!(out["written"].as_array().unwrap().len(), 4, "{out}");
+    assert_eq!(std::fs::read(dir.join(".generated/war3map.shd")).unwrap().len(), 128 * 128);
     let wpm = wpm_rs::parse(&std::fs::read(dir.join("map/war3map.wpm")).unwrap()).unwrap();
     assert_eq!((wpm.width, wpm.height), (128, 128));
     // The minimap's in .generated, none of it in the root.
@@ -240,7 +241,7 @@ fn what_world_editor_makes_on_save_made_again() {
     std::fs::remove_file(dir.join(".generated/war3map.mmp")).unwrap();
     let out = run("map_derive", json!({"project": dir, "what": ["icons"], "into": "map"})).unwrap();
     assert_eq!(out["written"].as_array().unwrap().len(), 1);
-    assert!(run("map_derive", json!({"project": dir, "what": ["shadows"]})).unwrap_err().contains("pathing, minimap or icons"));
+    assert!(run("map_derive", json!({"project": dir, "what": ["sounds"]})).unwrap_err().contains("pathing, minimap, icons or shadows"));
 }
 
 #[test]

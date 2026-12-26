@@ -68,10 +68,11 @@ pub fn tools() -> Value {
         },
         {
             "name": "map_check_we",
-            "description": "Checks our tools against the original World Editor (1.26a's worldedit.exe, run with no window by wc3-we; 10 to 60 s a map): it opens and saves each map, then of what it saved each file we read is written back and must be the same bytes, the pathing and minimap icons are made anew, and the map is built, its war3map.j compared with World Editor's function by function. Gives per map what's the same and what differs. The maps aren't changed.",
+            "description": "Checks our tools against the original World Editor (1.26a's worldedit.exe, run with no window by wc3-we; 10 to 60 s a map): it opens and saves each map, then of what it saved each file we read is written back and must be the same bytes, the pathing and minimap icons (and, asked, the shadows) are made anew, and the map is built, its war3map.j compared with World Editor's function by function. Gives per map what's the same and what differs. The maps aren't changed.",
             "inputSchema": {"type": "object", "properties": {
                 "maps": {"type": "array", "items": {"type": "string"}, "description": "Maps (.w3x, .w3m), folders of them, or an archive of the game's with maps in it (War3.mpq)"},
                 "game": {"type": "string", "description": "1.26a's folder, with worldedit.exe; left out, the game= folder of the first map's project that has it"},
+                "shadows": {"type": "boolean", "description": "Compare the baked shadows (war3map.shd) too: World Editor bakes them first, 3 to 15 minutes a map (false)"},
                 "jobs": {"type": "integer", "description": "Maps at a time (4)"},
                 "keep": {"type": "string", "description": "A folder to keep each map as World Editor saved it"},
                 "limit": {"type": "integer", "description": "Differing functions shown a map (10)"},
@@ -100,7 +101,7 @@ fn check_we(args: &Value) -> Result<Value, String> {
     let first = maps.first().ok_or("`maps` names none")?;
     let number = |k: &str, d: u64| args.get(k).and_then(Value::as_u64).unwrap_or(d) as usize;
     let game = game_for(path("game").as_deref(), first.parent().unwrap_or(first))?;
-    let all = check(&game, &maps, number("jobs", 4), path("keep").as_deref(), &|_| {})?;
+    let all = check(&game, &maps, args.get("shadows").and_then(Value::as_bool).unwrap_or(false), number("jobs", 4), path("keep").as_deref(), &|_| {})?;
     Ok(json!({"maps": all.len(), "same": all.iter().filter(|c| c.same()).count(), "checked": all.iter().map(|c| c.json(number("limit", 10))).collect::<Vec<_>>()}))
 }
 

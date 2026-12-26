@@ -287,7 +287,7 @@ per step.
 | `w3e_brush`  | lays one of the World Editor's terrain brushes (`wc3_editor::edit`, the same code) on a `war3map.w3e` on disk: raise, lower, plateau, smooth, texture (added to the list), cliff up and down, water, dry; a circle `size` cells across at a point, `steps` times |
 | `w3e_tiles`  | the tile setter (`wc3_editor::tiles`, the same code) on a `war3map.w3e` on disk: its ground tiles set to a list (rows of `Terrain.slk`), each old tile's points to a new one, the tileset; the cliff types follow the tiles |
 | `map_resize` | a project's map made bigger or smaller (`wc3_editor::resize` through an editor's session): cells added or taken off each side, the playable area kept or set; the terrain, `war3map.wpm`, `war3map.shd`, `war3map.w3i`, what's placed off it removed, the regions cut; each file written where it came from |
-| `map_derive` | what World Editor makes again on save, from a project's map as its files are now (`Session::derive`, the editor's save code): `war3map.wpm` (made anew: pathing painted by hand is lost), `war3mapMap.blp`, `war3map.mmp`; `what` picks some; each file written where it came from |
+| `map_derive` | what World Editor makes again on save, from a project's map as its files are now (`Session::derive`, the editor's save code): `war3map.wpm` (made anew: pathing painted by hand is lost), `war3mapMap.blp`, `war3map.mmp`, `war3map.shd` (the shadows, World Editor's cell for cell); `what` picks some; each file written where it came from |
 | `w3e_points` | the points of a region (4096 at most): world position, height (and from zero), water, texture (index and rawcode), ramp, blight, water, boundary, edge, variations, cliff level and texture |
 | `w3e_set`    | sets fields on every point of a region; a texture by index or rawcode from the ground list; values are checked against the file first |
 
@@ -327,7 +327,7 @@ by default), written on disk.
 | `w3g_text`, `w3g_write` | a replay (`.w3g`, on disk only): its text form (`w3g-rs`: the game, settings, players, slots, then each turn's actions, checksums, chat), and back after checking it |
 | `wct_text`, `wct_write` | `war3map.wct`, the custom script: the map's header code and each trigger's custom text after `// @wct` marker lines (`script: "lua"` for `--`), and back |
 | `wct_extract` | the code of a map's custom text triggers and its custom script taken out into code files (each with its `gg_trg_` global and a `main` that calls its `InitTrig_`), the triggers off the map, a copy of it in `.backup/`; `dry_run`; VS Code's **Take Code out of Triggers…** |
-| `shd_image` | `war3map.shd`, a picture (PNG) of where trees and buildings cast shadow; its size from `war3map.w3e` beside it |
+| `shd_image` | `war3map.shd`, a picture (PNG) of where the terrain and the doodads with `shadow` cast one; its size from `war3map.w3e` beside it |
 
 ## Reference: Doodads and units
 
@@ -444,7 +444,7 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 |-----------------|------|
 | `project_info`  | the settings of the project a file or folder is in: game folders and roots (each a folder, a map or missing), sources, exclusions, builds, dialect, lint, the settings' problems, the text; and where the editor's files (`UI\TriggerData.txt` ...) and their patches come from |
 | `project_write` | writes a `wc3.bni`, or its `wc3.local.bni` (one person's own; its sections replace `wc3.bni`'s whole), made if missing, after reading it as the editor does: errors with their lines and nothing written, warnings with what was written |
-| `map_check_we` | our tools checked by a map: the original World Editor (wc3-we) saves it, then each file of it read and written again, `war3map.wpm` and `war3map.mmp` made anew and the built `war3map.j` are compared with its own; what differs, by file and function |
+| `map_check_we` | our tools checked by a map: the original World Editor (wc3-we) saves it, then each file of it read and written again, `war3map.wpm` and `war3map.mmp` made anew (`shadows=true`: `war3map.shd` too, minutes a map) and the built `war3map.j` are compared with its own; what differs, by file and function |
 | `project_build` | `compare`: a map, a folder or a `.j` (read before the build) compared with the new script, functions and globals (only here, only there, changed; two `script=jvm` builds by their programs, `war3map.jvm`); builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
 | `game_play` | a map played by a scenario with no one at it: the project's (built as `test_map` does) or `map`, by wc3-run out of sight; `steps` a line each (`5s click 0.5 0.4`, `6s shot`, `state`), timed from the map's first picture; its pictures, the script's state, the log's problems. Needs no VS Code; there, a `.scenario` file and **Run a Scenario in the Game** |
