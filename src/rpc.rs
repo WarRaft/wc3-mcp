@@ -109,6 +109,7 @@ fn initialize(params: &Value) -> Value {
             Pictures: mdx_frames (a model's animation recorded as an animated WebP with transparency, drawn by the WC3 extension's viewer in VS Code), image_edit (crop, trim, square, rotate, flip, resize, powers of two; written as BLP, PNG, TGA or JPEG), \
             image_rmbg removes a background with a network on this machine (rmbg_models lists them, rmbg_download gets one and ONNX Runtime), \
             a sticker's outline too; icon_sets and icon_preview for a project's icons (a picture in its icons folder and a .bni beside it make BTN, DISBTN ...). \
+            The screen's transitions of wc3-run's natives (ScreenFreeze, ScreenTransitionStart): screen_transitions finds one and gives its parameters, screen_transition_code the script of it. \
             Models (.mdx, .mdl): mdx_info for what's in one (geosets, materials, textures, sequences), mdx_text for it as MDL text, from disk, a map or the game's files. \
             txt2, XGM's markup (.txt2 articles): txt2_syntax before writing it, txt2_check, txt2_outline for \
             the parts of a big article with their lines, txt2_get for one part's text, txt2_html for the page. \
@@ -153,6 +154,7 @@ fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
         .or_else(|| crate::files::call(name, &args))
         .or_else(|| crate::blp::call(name, &args))
         .or_else(|| crate::image::call(name, &args))
+        .or_else(|| crate::transitions::call(name, &args))
         .or_else(|| crate::maps::call(name, &args))
         .or_else(|| crate::fdf::call(name, &args))
         .or_else(|| crate::wai::call(name, &args))
@@ -398,6 +400,7 @@ fn tools() -> Value {
     all.extend(crate::files::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::blp::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::image::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::transitions::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::maps::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::fdf::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wai::tools().as_array().cloned().unwrap_or_default());

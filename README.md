@@ -34,6 +34,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `trg.rs` | `trg_extract` `trg_list` `trg_read` `trg_check` `trg_jass` `trg_functions` `trg_types` `trg_write` `trg_rename` `trg_variable` |
   | `files.rs` | `game_read` `game_find` `game_missing` |
   | `blp.rs`, `image.rs` | `blp_image` `blp_write`; `image_edit` `image_grid_cut` `image_rmbg` `rmbg_models` `rmbg_download` `icon_sets` `icon_preview` `mdx_frames` |
+  | `transitions.rs` | `screen_transitions` `screen_transition_code` |
   | `fdf.rs`, `txt2.rs` | `fdf_frames`; `txt2_syntax` `txt2_check` `txt2_outline` `txt2_get` `txt2_html` |
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
   | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
@@ -423,6 +424,8 @@ or `game` and `roots`:
 | `image_rmbg` | a picture without its background (rmbg-rs, in process): threshold, binary, a sticker's outline; `<name>.nobg.png` by default; the picture's mask kept, so trying other settings runs no network |
 | `icon_sets` | a project's icon sets: the built-in ones and its own, their parameters and variants |
 | `icon_preview` | a picture made into icons by a set (given, else its `.bni`, else `[icons] set=`): each variant as a picture, with its path in the map |
+| `screen_transitions` | the transitions of wc3-run's `ScreenTransitionName` native (gl-transitions'): found by words, or one's parameters with their kinds, defaults and ranges |
+| `screen_transition_code` | the script (JASS, Zinc) that freezes the screen and goes from it by a transition set so (`wc3_server::transitions`, as VS Code's Screen Transitions) |
 
 ## Reference: Frame files
 

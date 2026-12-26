@@ -28,6 +28,7 @@ mod w3o;
 mod mpq;
 mod nav;
 mod script;
+mod transitions;
 mod txt2;
 mod ui;
 mod fdf;
