@@ -147,7 +147,7 @@ fn a_map_kept_as_it_is_and_its_code_taken_out() {
     let r = run("project_new", json!({"path": p, "map": "Hero Map.w3x", "keep": true})).unwrap();
     assert!(map.exists() && !p.join("root").exists() && p.join("src").is_dir(), "{r}");
     let bni = std::fs::read_to_string(p.join("wc3.bni")).unwrap();
-    assert!(bni.contains("[map]\nroot=\"Hero Map.w3x\"\n") && bni.contains("sources=src\n") && !bni.contains("root=root"), "{bni}");
+    assert!(bni.contains("[map]\nroot=\"Hero Map.w3x\"\n") && bni.contains("sources=src\n") && bni.contains("out=\"build/Hero Map.w3x\"\n") && !bni.contains("root=root"), "{bni}");
 
     let wct = |args: Value| crate::wct::call("wct_extract", &args).unwrap();
     let r = wct(json!({"archive": map, "into": p.join("src"), "dry_run": true})).unwrap();

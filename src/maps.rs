@@ -111,13 +111,15 @@ fn value(v: &str) -> String {
 }
 
 /// `wc3.bni`'s text, the template filled.
+/// `out`: the built map's name in build/.
 /// `angelscript`: the map's script is its author's AngelScript, for UjAPI.
-pub fn manifest(game: Option<&str>, roots: &[&str], code: Option<&str>, icons: bool, angelscript: bool) -> String {
+pub fn manifest(game: Option<&str>, roots: &[&str], code: Option<&str>, out: &str, icons: bool, angelscript: bool) -> String {
     let roots = if roots.is_empty() { "// root=root".to_string() } else { roots.iter().map(|r| format!("root={}", value(r))).collect::<Vec<_>>().join("\n") };
     TEMPLATE
         .replace("{game}", &game.map_or("// game=\"C:/Games/Warcraft III\"".into(), |g| format!("game={}", value(g))))
         .replace("{root}", &roots)
         .replace("{code}", &code.map_or("// sources=src".into(), |c| format!("sources={}", value(c))))
+        .replace("{out}", &value(&format!("build/{out}")))
         .replace("{script}", if angelscript { AS_BUILD } else { "" })
         .replace("{test}", if angelscript { AS_TEST } else { "// [test]" })
         .replace("{icons}", if icons { "source=icons" } else { "// source=icons" })
@@ -214,7 +216,7 @@ fn project_new(args: &Value) -> Result<Value, String> {
     let roots: Vec<&str> = roots.iter().map(String::as_str).collect();
     // A game elsewhere on this computer is this person's: in wc3.local.bni.
     let own = game.filter(|g| Path::new(g).is_absolute());
-    std::fs::write(&manifest_file, manifest(game.filter(|_| own.is_none()), &roots, keep.then_some("src"), false, angelscript)).map_err(io)?;
+    std::fs::write(&manifest_file, manifest(game.filter(|_| own.is_none()), &roots, keep.then_some("src"), if keep { roots[0] } else { "map.w3x" }, false, angelscript)).map_err(io)?;
     if let Some(g) = own {
         let local = folder.join(wc3_server::project::LOCAL);
         std::fs::write(&local, format!("{LOCAL_HEAD}\n[project]\ngame={}\n", value(g))).map_err(io)?;

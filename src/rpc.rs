@@ -155,7 +155,7 @@ pub fn tool(name: &str, args: &Value) -> Result<Value, String> {
     if let Some(e) = unknown(name, args) {
         return Err(e);
     }
-    let v = answer_of(name, args)?;
+    let v = if name == "editor_do" { crate::editor::run(args, true)? } else { answer_of(name, args)? };
     let Some(content) = v.get("mcp_content").and_then(Value::as_array) else { return Ok(v) };
     let text = content.iter().find_map(|c| c["text"].as_str()).unwrap_or("");
     Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)))

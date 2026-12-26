@@ -32,6 +32,13 @@ fn a_map_made_by_commands_on_its_files_with_no_editor_open_and_saved() {
     assert!(text.contains(r#"{"ok":"u0"}"#) && text.contains(r#"{"ok":["u1"]}"#), "{text}");
     // The picture shown, its file gone.
     assert_eq!(content.iter().filter(|c| c["type"] == "image").count(), 1);
+    assert!(!text.contains(".png"), "{text}");
+    // `wc3 tool`, which shows none: the file stays, said where.
+    let said = crate::rpc::tool("editor_do", &json!({"project": dir, "commands": {"do": "picture"}})).unwrap();
+    let answers: Value = serde_json::from_str(said.as_str().unwrap().split_once('\n').unwrap().1).unwrap();
+    let png = std::path::PathBuf::from(answers[0]["ok"]["path"].as_str().unwrap());
+    assert!(std::fs::read(&png).is_ok_and(|b| b.starts_with(b"\x89PNG")), "{said}");
+    let _ = std::fs::remove_file(png);
     // Saved: the next call reads them back.
     let out = call("editor_do", &json!({"project": dir, "commands": {"do": "info"}})).unwrap().unwrap();
     let text = out["mcp_content"][0]["text"].as_str().unwrap();

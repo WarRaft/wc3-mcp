@@ -20,10 +20,12 @@ pub fn tools() -> Value {
 
 /// Runs the tool `name`, if it's one of these.
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
-    (name == "editor_do").then(|| run(args))
+    (name == "editor_do").then(|| run(args, false))
 }
 
-fn run(args: &Value) -> Result<Value, String> {
+/// `files`: a picture's file stays, its path said (`wc3 tool`: nothing is
+/// shown there); else it's shown and its file goes, the path with it.
+pub fn run(args: &Value, files: bool) -> Result<Value, String> {
     let given = crate::source::arg_str(args, "project")?;
     let path = std::path::Path::new(given);
     let root = if path.file_name().is_some_and(|n| n.eq_ignore_ascii_case("wc3.bni")) { path.parent().unwrap_or(path) } else { path };
@@ -34,7 +36,7 @@ fn run(args: &Value) -> Result<Value, String> {
     let commands = args.get("commands").cloned().ok_or("`commands` is missing")?;
     // The editor open in VS Code, if it is.
     let asked = crate::image::bridge(&json!({"op": "editor.do", "project": root, "commands": commands}));
-    let (answers, where_) = match asked {
+    let (mut answers, where_) = match asked {
         Ok(r) if r["open"] == true => {
             let text = r["answers"].as_str().unwrap_or("[]");
             (serde_json::from_str::<Value>(text).map_err(|e| format!("the editor's answer: {e}"))?, "in the World Editor open in VS Code (the user sees it; not saved till Save)".to_string())
@@ -55,17 +57,20 @@ fn run(args: &Value) -> Result<Value, String> {
             (answers, said)
         }
     };
-    // Pictures shown, their files gone.
-    let mut content = vec![json!({"type": "text", "text": format!("Done {where_}.\n{answers}")})];
-    for a in answers.as_array().into_iter().flatten() {
-        if let Some(path) = a["ok"]["path"].as_str().filter(|p| p.ends_with(".png")) {
-            if let Ok(png) = std::fs::read(path) {
+    let mut content = Vec::new();
+    for a in answers.as_array_mut().into_iter().flatten().filter(|_| !files) {
+        if let Some(path) = a["ok"]["path"].as_str().filter(|p| p.ends_with(".png")).map(str::to_string) {
+            if let Ok(png) = std::fs::read(&path) {
                 content.push(json!({"type": "text", "text": a["ok"]["about"].as_str().unwrap_or("")}));
                 content.push(json!({"type": "image", "data": wc3_editor::png::base64(&png), "mimeType": "image/png"}));
-                let _ = std::fs::remove_file(path);
+                let _ = std::fs::remove_file(&path);
+                if let Some(ok) = a["ok"].as_object_mut() {
+                    ok.remove("path");
+                }
             }
         }
     }
+    content.insert(0, json!({"type": "text", "text": format!("Done {where_}.\n{answers}")}));
     Ok(json!({"mcp_content": content}))
 }
 
