@@ -72,7 +72,7 @@ pub fn tools() -> Value {
             "inputSchema": {"type": "object", "properties": {
                 "maps": {"type": "array", "items": {"type": "string"}, "description": "Maps (.w3x, .w3m), folders of them, or an archive of the game's with maps in it (War3.mpq)"},
                 "game": {"type": "string", "description": "1.26a's folder, with worldedit.exe; left out, the game= folder of the first map's project that has it"},
-                "shadows": {"type": "boolean", "description": "Compare the baked shadows (war3map.shd) too: World Editor bakes them first, 3 to 15 minutes a map (false)"},
+                "shadows": {"type": "boolean", "description": "Compare the baked shadows (war3map.shd) too: World Editor bakes them first, 3 to 45 minutes a map (false)"},
                 "jobs": {"type": "integer", "description": "Maps at a time (4)"},
                 "keep": {"type": "string", "description": "A folder to keep each map as World Editor saved it"},
                 "limit": {"type": "integer", "description": "Differing functions shown a map (10)"},
