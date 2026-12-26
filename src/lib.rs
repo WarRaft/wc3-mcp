@@ -19,6 +19,7 @@ mod mdx;
 mod mmp;
 mod w3g;
 mod wct;
+mod play;
 mod shd;
 pub mod warraft;
 mod doo;
@@ -91,6 +92,8 @@ pub fn own_version(version: &str) {
 pub(crate) fn version() -> &'static str {
     VERSION.get().map_or(env!("CARGO_PKG_VERSION"), String::as_str)
 }
+
+pub use rpc::tool;
 
 /// Answers JSON-RPC requests on stdin, a line each, until it closes.
 pub fn run() {

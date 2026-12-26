@@ -72,3 +72,22 @@ fn ujapi_goes_with_the_copy() {
     assert!(to.join("Modules/AngelScript.dll").is_file() && !to.join("Modules/FastMenu.dll").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// For every folder: by Claude Code's own command, once; without it, the
+/// command to run by hand.
+#[cfg(unix)]
+#[test]
+fn the_server_for_every_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-everywhere-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let claude = dir.join("claude");
+    std::fs::write(&claude, "#!/bin/sh\ncd \"$(dirname \"$0\")\"\nif [ \"$2\" = get ]; then test -f added; else echo \"$@\" > added; fi\n").unwrap();
+    std::fs::set_permissions(&claude, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let wc3 = Path::new("/h/.wc3/bin/wc3");
+    assert_eq!(everywhere_by(Some(&claude), wc3).unwrap(), "made");
+    assert_eq!(std::fs::read_to_string(dir.join("added")).unwrap(), "mcp add --scope user wc3 -- /h/.wc3/bin/wc3 mcp\n");
+    assert_eq!(everywhere_by(Some(&claude), wc3).unwrap(), "kept");
+    assert_eq!(everywhere_by(None, wc3).unwrap(), "by hand: claude mcp add --scope user wc3 -- \"/h/.wc3/bin/wc3\" mcp");
+    std::fs::remove_dir_all(&dir).unwrap();
+}

@@ -225,6 +225,7 @@ fn check(args: &Value) -> Result<Value, String> {
     ws.republish_all();
     let mut files = 0;
     let mut problems = Vec::new();
+    let mut left_out = Vec::new();
     // (AngelScript's compiler's problems too: waited for.)
     for msg in ws.take_reports_waiting() {
         let ServerMsg::File { id, diagnostics, .. } = msg else { continue };
@@ -233,6 +234,9 @@ fn check(args: &Value) -> Result<Value, String> {
             continue;
         }
         let shown = relative(&root, &id);
+        if ws.is_remade(&id) {
+            left_out.push(json!([shown, "a build makes this script anew of the project's code: the one here is read by nothing (`strict` checks it as the game reads it)"]));
+        }
         for d in diagnostics.iter().filter(|d| !errors_only || d.level == parser_rs::Level::Error) {
             problems.push(json!({
                 "file": shown,
@@ -249,7 +253,7 @@ fn check(args: &Value) -> Result<Value, String> {
     let (by_rule, by_file) = (tally(&problems, "rule"), tally(&problems, "file"));
     let total = problems.len();
     problems.truncate(limit);
-    Ok(json!({"project": root, "files": files, "total": total, "shown": problems.len(), "by_rule": by_rule, "by_file": by_file, "problems": problems}))
+    Ok(json!({"project": root, "files": files, "total": total, "shown": problems.len(), "by_rule": by_rule, "by_file": by_file, "left_out": left_out, "problems": problems}))
 }
 
 /// How many of the problems each `key` has (a parse error's rule is

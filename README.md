@@ -27,7 +27,8 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `w3c.rs`, `w3r.rs`, `w3s.rs` | `w3c_*`, `w3r_*`, `w3s_*`: `list` `set` `new` `delete` |
   | `wpm.rs` | `wpm_info` `wpm_image` `wpm_cells` `wpm_set` |
   | `w3e.rs` | `w3e_info` `w3e_image` `w3e_brush` `w3e_tiles` `w3e_points` `w3e_set` `map_resize` `map_derive` |
-  | `w3i.rs`, `wai.rs`, `w3g.rs`, `wct.rs` | `w3i_text` `w3i_write`; `wai_text` `wai_script` `wai_write`; `w3g_text` `w3g_write`; `wct_text` `wct_write` |
+  | `w3i.rs`, `wai.rs`, `w3g.rs`, `wct.rs` | `w3i_text` `w3i_write`; `wai_text` `wai_script` `wai_write`; `w3g_text` `w3g_write`; `wct_text` `wct_write` `wct_extract` |
+  | `play.rs` | `game_play` (wc3-run by a scenario, over `wc3_server::test_map`) |
   | `imp.rs`, `mmp.rs`, `shd.rs` | `imp_list` `imp_text` `imp_write`; `mmp_list` `mmp_text` `mmp_write`; `shd_image` |
   | `doo.rs` | `doo_list` `doo_get` `doo_set` `doo_new` `doo_delete` |
   | `wtg.rs` | `wtg_list` `wtg_get` `wtg_set` `wtg_new` `wtg_delete` `wtg_text` `wtg_write` |
@@ -325,6 +326,7 @@ by default), written on disk.
 | `mmp_text`, `mmp_write` | its text form (`mmp-rs`), and back |
 | `w3g_text`, `w3g_write` | a replay (`.w3g`, on disk only): its text form (`w3g-rs`: the game, settings, players, slots, then each turn's actions, checksums, chat), and back after checking it |
 | `wct_text`, `wct_write` | `war3map.wct`, the custom script: the map's header code and each trigger's custom text after `// @wct` marker lines (`script: "lua"` for `--`), and back |
+| `wct_extract` | the code of a map's custom text triggers and its custom script taken out into code files (each with its `gg_trg_` global and a `main` that calls its `InitTrig_`), the triggers off the map, a copy of it in `.backup/`; `dry_run`; VS Code's **Take Code out of Triggers…** |
 | `shd_image` | `war3map.shd`, a picture (PNG) of where trees and buildings cast shadow; its size from `war3map.w3e` beside it |
 
 ## Reference: Doodads and units
@@ -355,14 +357,15 @@ needs its additions: a folder root with `UI\TriggerData.patch.txt` and
 events, conditions and actions as lines of calls
 (`action=TriggerSleepAction("2.00")`). Adding or removing triggers keeps
 the `war3map.wct` beside the file in step (a piece of code per trigger).
+Each works on a file or inside a map (`archive`).
 
 | tool         | does |
 |--------------|------|
-| `wtg_list`   | categories, variables, and the triggers (filtered by category and name, a page at a time): name, category, flags, how many events, conditions and actions |
+| `wtg_list`   | categories, variables, and the triggers (filtered by category and name, a page at a time): name, category, flags, how many events, conditions and actions; without the game's data too |
 | `wtg_get`    | the text of triggers, by name or index |
 | `wtg_set`    | replaces one with a `[trigger]` section; every function is checked against `TriggerData.txt` |
 | `wtg_new`    | adds `[category]`, `[variable]` and `[trigger]` sections |
-| `wtg_delete` | removes triggers, and their pieces of `war3map.wct` |
+| `wtg_delete` | removes triggers, and their pieces of `war3map.wct`; needs no game |
 | `wtg_text`, `wtg_write` | the whole file as text, and back |
 
 ## Reference: Trigger files
@@ -412,7 +415,7 @@ or `game` and `roots`:
 | `blp_image` | a texture as a PNG picture and what it is (BLP1/BLP2 JPEG, palette, DXT; DDS; TGA; `war3map.shd`): version, encoding, alpha bits, its mips; from disk, inside a map, or through the layers as the game finds a texture (`.dds .tga .blp`); a mip of up to 1024 a side unless `mip` |
 | `blp_write` | a picture on disk (PNG, JPEG, GIF, TGA, BLP, DDS) written as a BLP1 JPEG (blp-rs: as ijl15.dll writes it, to the byte): 8-bit alpha when it has any, a power-of-two size, mips down to a pixel or `mips`; `quality` 85 by default |
 | `image_edit` | a picture edited as the image viewer's Edit does, the operations in order (crop, trim, square, rotate, flip, resize, pow2), written as BLP, PNG, TGA or JPEG by the path's extension; gives back the picture |
-| `project_new` | a project in a folder, as the extension's New Project: `wc3.bni` saying what each section is for (the extension's template), `root/`, the game's folder in `wc3.local.bni`; or of a map in it (its path, or its name there), the map its root, `moved` saying where it went; a map in AngelScript: `script=as`, `ujapi=1` |
+| `project_new` | a project in a folder, as the extension's New Project: `wc3.bni` saying what each section is for (the extension's template), `root/`, the game's folder in `wc3.local.bni`; or of a map in it (its path, or its name there), the map its root (`map.w3x` with `root/` over it, or with `keep` its own `.w3x` alone and `src/`), `moved` saying where it went; a map in AngelScript: `script=as`, `ujapi=1` |
 | `map_new` | a new map's World Editor files in a root: a tileset's, its ground tile, its size, classic or Reforged by the project's game |
 | `map_info` | a map's `HM3W` header (what the lobby shows) and its named and nameless files |
 | `map_names` | a protected map's files' names found again (`deep`: every string with every extension), its `(listfile)` written when asked |
@@ -444,6 +447,7 @@ A project's settings, its `wc3.bni` (see the wc3-rs README, "Projects").
 | `map_check_we` | our tools checked by a map: the original World Editor (wc3-we) saves it, then each file of it read and written again, `war3map.wpm` and `war3map.mmp` made anew and the built `war3map.j` are compared with its own; what differs, by file and function |
 | `project_build` | `compare`: a map, a folder or a `.j` (read before the build) compared with the new script, functions and globals (only here, only there, changed; two `script=jvm` builds by their programs, `war3map.jvm`); builds a project's map, a `[build]` of its `wc3.bni` (see wc3-rs's README, "Building a map"): the roots' files and `war3map.j` made anew; where it went, or every error and nothing written; written with `errors` when its script has some that don't stop it (AngelScript's `ExecuteFunc` of a name that can't be worked out) |
 | `test_map` | World Editor's Test Map: the project's map built, copied into the game's folder as `Maps\Test\WorldEditTestMap.w3x`, the game started with it (`War3.exe -loadfile`, or `[test] command=`); only when the user asks, it runs the game |
+| `game_play` | a map played by a scenario with no one at it: the project's (built as `test_map` does) or `map`, by wc3-run out of sight; `steps` a line each (`5s click 0.5 0.4`, `6s shot`, `state`), timed from the map's first picture; its pictures, the script's state, the log's problems. Needs no VS Code; there, a `.scenario` file and **Run a Scenario in the Game** |
 | `ui_start` | Edit UI: Test Map with wc3-run's layers view and the WC3 extension's tab of the game's frames in VS Code, through its bridge (`ui.start`); only when the user asks; answers once the map's own interface is there (past the loading screen) |
 | `editor_do` | The World Editor by commands (`wc3_editor::commands`): info, things, place, set, move, delete, stamp, brush, group, symmetry, picture, history, undo, redo, save, in the game's coordinates by the editor's rules; in the editor open in VS Code (the extension's bridge, `editor.do`: the user sees it, undo and save theirs), else on a session of its own under the project's lock, saved after |
 | `ui_frames` | the running game's frames (id, name, class, parent, origin, number under the parent, shown with all it's in, rectangle, text; `find`, `under` a frame, `shown`, `offset`, `limit`), or one in full (a script's way to it, `handle`; points, size, textures, model, text, children) |
@@ -462,7 +466,7 @@ what VS Code shows.
 
 | tool         | does |
 |--------------|------|
-| `code_check` | every problem of a project's code (JASS, Zinc, Lua, AngelScript): parse errors, lint with the project's `[lint]`, and each JASS name and type checked against the whole project and the game's scripts it runs with (`unknown-name`, `argument-count`, `type-mismatch`, `array-access`, `constant-assignment`), so a problem between files shows; one file's only, errors only, a limit; `by_rule`, `by_file` count them |
+| `code_check` | every problem of a project's code (JASS, Zinc, Lua, AngelScript): parse errors, lint with the project's `[lint]`, and each JASS name and type checked against the whole project and the game's scripts it runs with (`unknown-name`, `argument-count`, `type-mismatch`, `array-access`, `constant-assignment`), so a problem between files shows; one file's only, errors only, a limit; `by_rule`, `by_file` count them; a root's `war3map.j` that a build makes anew has none, here as in the editor (`left_out` names it) |
 | `code_fix` | a JASS file fixed as the editor's Fix button does (`wc3_server::fix`): a source with the code it goes with, a map's `war3map.j` alone and strict, or (the project's folder) every source; the project's `[fix]` and lint respected, `only`/`exclude` choosing the fixes of one call (`style`: the keywords'); written back (UTF-8 files only), or with `dry_run` the files, their lines, each fix's count and a unified diff |
 | `jass_split` | a script split into files by what its parts are (`wc3_server::split`): the plan, written with `write`, the script removed with `remove`; nothing written if a line would be lost |
 | `code_format` | a file formatted as the editor does (JASS and vJASS in the project's dialect, Zinc, AngelScript): each line moved to its level, none added or removed; written back, or with `dry_run` the lines shown; `indent`, a range of lines |
@@ -605,7 +609,9 @@ another site.
   README says what the host does and how two states are compared): the
   game's `common.j` and `Blizzard.j` from the project (`game_scripts`),
   `players` (`seats`), `chat` (`chat`, checked: a user in `players`, `at`
-  within `seconds`), `with` compared (`renames` unless `renames: false`,
+  within `seconds`), `spells` (units' casts: their spell events alone, not
+  what the ability does), `calls` of an object shown (20, `calls_total`),
+  `with` compared (`renames` unless `renames: false`,
   `families` of both texts, machinery left out unless `machinery`),
   paged by `offset`/`limit`, filtered by `query`. `recorded` /
   `with_recorded`: a state the game left (wc3-run's `WC3RUN_STATE` file,

@@ -4,7 +4,7 @@
 //! `UI\TriggerData.txt`, looked up through `game` and `roots` as the
 //! editor does (a modded editor's in a root wins). A file is read from
 //! disk (`path`) or from inside a map (`archive`, `war3map.wtg` by
-//! default); changes are written to files on disk.
+//! default) and changed where it was read.
 //!
 //! A trigger's text is the editor's: a `[trigger]` section whose events,
 //! conditions and actions are lines of calls. Adding or removing
@@ -25,7 +25,6 @@ const SYNTAX: &str = "A [trigger] section: name=\"...\", description=\"...\", ca
 /// Every tool, for `tools/list`.
 pub fn tools() -> Value {
     let path = path_schema("war3map.wtg", "The trigger file");
-    let disk = json!({"type": "string", "description": "The war3map.wtg on disk"});
     let trigger = json!({"description": "A trigger: its name, or its index (its place, from 0)", "anyOf": [{"type": "integer"}, {"type": "string"}]});
     let triggers = json!({"type": "array", "items": trigger.clone(), "description": "Triggers: names or indexes"});
     let with = |extra: Value| {
@@ -36,9 +35,9 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "wtg_list",
-            "description": "A map's GUI triggers (war3map.wtg): categories, variables (name, type, array, initial value) and triggers (index, name, category, flags, how many events, conditions, actions). Filters: `category` (index), `name` (part of it). `offset`, `limit` (500) page through triggers. Needs the game's UI\\TriggerData.txt: `game` and `roots`, or the project's (the nearest wc3.bni above the map).",
+            "description": "A map's GUI triggers (war3map.wtg): categories, variables (name, type, array, initial value) and triggers (index, name, category, flags, how many events, conditions, actions). Filters: `category` (index), `name` (part of it). `offset`, `limit` (500) page through triggers. Without the game's UI\\TriggerData.txt (`game` and `roots`, or the project's) how many parameters its functions take is worked out from the file.",
             "inputSchema": {"type": "object", "properties": with(json!({
-                "path": path, "archive": archive_schema(),
+                "path": path.clone(), "archive": archive_schema(),
                 "category": {"type": "integer"}, "name": {"type": "string"},
                 "offset": {"type": "integer", "minimum": 0}, "limit": {"type": "integer", "minimum": 1},
             }))},
@@ -46,32 +45,32 @@ pub fn tools() -> Value {
         {
             "name": "wtg_get",
             "description": format!("The text of triggers, by name or index: [wtg] then a [trigger] section each. {SYNTAX} Edit one and give it to wtg_set."),
-            "inputSchema": {"type": "object", "properties": with(json!({"path": path, "archive": archive_schema(), "trigger": triggers})), "required": ["trigger"]},
+            "inputSchema": {"type": "object", "properties": with(json!({"path": path.clone(), "archive": archive_schema(), "trigger": triggers})), "required": ["trigger"]},
         },
         {
             "name": "wtg_set",
-            "description": "Replaces a trigger of a war3map.wtg on disk with `text`: one [trigger] section, as wtg_get gives it. Every function is checked against UI\\TriggerData.txt (`game`, `roots`).",
-            "inputSchema": {"type": "object", "properties": with(json!({"path": disk, "trigger": trigger, "text": {"type": "string"}})), "required": ["path", "trigger", "text"]},
+            "description": "Replaces a trigger of a war3map.wtg (on disk, or in a map: `archive`) with `text`: one [trigger] section, as wtg_get gives it. Every function is checked against UI\\TriggerData.txt (`game`, `roots`).",
+            "inputSchema": {"type": "object", "properties": with(json!({"path": path.clone(), "archive": archive_schema(), "trigger": trigger, "text": {"type": "string"}})), "required": ["trigger", "text"]},
         },
         {
             "name": "wtg_new",
-            "description": format!("Adds to a war3map.wtg on disk what `text` holds: [category], [variable] (name=, type=, array=, size=, initial=) and [trigger] sections, at the end. A trigger goes in a category by its index (wtg_list). The war3map.wct beside it gets an empty piece per new trigger. {SYNTAX}"),
-            "inputSchema": {"type": "object", "properties": with(json!({"path": disk, "text": {"type": "string"}})), "required": ["path", "text"]},
+            "description": format!("Adds to a war3map.wtg (on disk, or in a map: `archive`) what `text` holds: [category], [variable] (name=, type=, array=, size=, initial=) and [trigger] sections, at the end. A trigger goes in a category by its index (wtg_list). The war3map.wct beside it gets an empty piece per new trigger. {SYNTAX}"),
+            "inputSchema": {"type": "object", "properties": with(json!({"path": path.clone(), "archive": archive_schema(), "text": {"type": "string"}})), "required": ["text"]},
         },
         {
             "name": "wtg_delete",
-            "description": "Removes triggers from a war3map.wtg on disk, and their code from the war3map.wct beside it. Triggers after them move up: indexes change.",
-            "inputSchema": {"type": "object", "properties": with(json!({"path": disk, "trigger": triggers})), "required": ["path", "trigger"]},
+            "description": "Removes triggers from a war3map.wtg (on disk, or in a map: `archive`), and their code from the war3map.wct beside it. Triggers after them move up: indexes change. Needs no game. (wct_extract takes custom text triggers out into code files, and them off the map.)",
+            "inputSchema": {"type": "object", "properties": with(json!({"path": path.clone(), "archive": archive_schema(), "trigger": triggers})), "required": ["trigger"]},
         },
         {
             "name": "wtg_text",
             "description": "A map's whole trigger file as text: [wtg], then [category], [variable] and [trigger] sections. A file of 1.31 and later (its tree) has tree=1 and its sections in the tree's order, each with its id= (a category's parent=, open=); kept so when written back. Large for big maps: wtg_list and wtg_get show parts.",
-            "inputSchema": {"type": "object", "properties": with(json!({"path": path, "archive": archive_schema()}))},
+            "inputSchema": {"type": "object", "properties": with(json!({"path": path.clone(), "archive": archive_schema()}))},
         },
         {
             "name": "wtg_write",
-            "description": "Writes a war3map.wtg on disk from its whole text form (as wtg_text gives it), after checking it and every function against UI\\TriggerData.txt: every error, with its line, and nothing written. Keep war3map.wct's pieces in step with the triggers.",
-            "inputSchema": {"type": "object", "properties": with(json!({"path": disk, "text": {"type": "string"}})), "required": ["path", "text"]},
+            "description": "Writes a war3map.wtg (on disk, or in a map: `archive`) from its whole text form (as wtg_text gives it), after checking it and every function against UI\\TriggerData.txt: every error, with its line, and nothing written. Keep war3map.wct's pieces in step with the triggers.",
+            "inputSchema": {"type": "object", "properties": with(json!({"path": path.clone(), "archive": archive_schema(), "text": {"type": "string"}})), "required": ["text"]},
         },
     ])
 }
@@ -79,7 +78,7 @@ pub fn tools() -> Value {
 /// Runs the tool `name`, if it's one of these.
 pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
-        "wtg_list" => open(args).map(|(f, _)| list(&f, args)),
+        "wtg_list" => open_counted(args).map(|(f, _)| list(&f, args)),
         "wtg_get" => open(args).and_then(|(f, _)| get(&f, args)),
         "wtg_text" => open_any(args).and_then(|f| wtg_rs::text::to_text_any(&f).map(Value::String)),
         "wtg_set" | "wtg_new" | "wtg_delete" | "wtg_write" => change(name, args),
@@ -101,7 +100,7 @@ fn data(args: &Value) -> Result<TriggerData, String> {
 /// The triggers of the file `bytes`: a 1.31 file's tree as a classic
 /// file's, and what the tree has beyond (`wtg_rs::tree::split`), for it to
 /// be written back of its layout.
-fn read(path: &str, bytes: &[u8], data: &TriggerData) -> Result<(Triggers, Option<wtg_rs::tree::TreeExtra>), String> {
+pub(crate) fn read(path: &str, bytes: &[u8], data: &TriggerData) -> Result<(Triggers, Option<wtg_rs::tree::TreeExtra>), String> {
     match wtg_rs::parse_any(bytes, data).map_err(|e| format!("{path}: {e}"))? {
         wtg_rs::File::Classic(f) => Ok((f, None)),
         wtg_rs::File::Tree(t) => wtg_rs::tree::split(&t).map(|(f, x)| (f, Some(x))).map_err(|e| format!("{path}: {e}")),
@@ -115,6 +114,21 @@ pub(crate) fn open(args: &Value) -> Result<(Triggers, TriggerData), String> {
     let data = data(args)?;
     let (f, _) = read(path, &bytes, &data)?;
     Ok((f, data))
+}
+
+/// The triggers for what needs no game: without its data the counts are
+/// worked out from the file (`TriggerData::of_file`).
+fn open_counted(args: &Value) -> Result<(Triggers, TriggerData), String> {
+    let (path, archive) = file(args, "war3map.wtg")?;
+    let bytes = crate::source::read_bytes(path, archive)?;
+    let data = data_or_own(args, &bytes)?;
+    let (f, _) = read(path, &bytes, &data)?;
+    Ok((f, data))
+}
+
+/// The game's data, else the file's own counts.
+pub(crate) fn data_or_own(args: &Value, bytes: &[u8]) -> Result<TriggerData, String> {
+    data(args).or_else(|e| TriggerData::of_file(bytes).ok_or(e))
 }
 
 /// The file of either layout, as it is.
@@ -175,7 +189,7 @@ fn list(f: &Triggers, args: &Value) -> Value {
 }
 
 /// Where trigger `v` (a name or an index) is.
-fn find(f: &Triggers, v: &Value) -> Result<usize, String> {
+pub(crate) fn find(f: &Triggers, v: &Value) -> Result<usize, String> {
     match v {
         Value::Number(n) => n
             .as_u64()
@@ -210,14 +224,16 @@ fn sections(f: &Triggers, text: &str, data: &TriggerData) -> Result<Triggers, St
 }
 
 fn change(name: &str, args: &Value) -> Result<Value, String> {
-    let path = arg_str(args, "path")?;
-    let data = data(args)?;
+    let (path, archive) = file(args, "war3map.wtg")?;
+    let was = crate::source::read_bytes(path, archive)?;
+    // A trigger taken away: nothing of the game's is asked.
+    let data = if name == "wtg_delete" { data_or_own(args, &was)? } else { data(args)? };
     let (mut f, mut tree) = if name == "wtg_write" {
         let p = wtg_rs::text::from_text(arg_str(args, "text")?, Some(&data));
         let tree = p.tree.clone();
         (p.file.ok_or_else(|| crate::source::text_errors(p.errors.iter().map(|e| (e.line, e.message.as_str()))))?, tree)
     } else {
-        read(path, &std::fs::read(path).map_err(|e| format!("{path}: {e}"))?, &data)?
+        read(path, &was, &data)?
     };
     // The custom script beside it, kept in step: (removed, added); 1.31's
     // has a piece for each trigger that isn't a comment only.
@@ -263,11 +279,13 @@ fn change(name: &str, args: &Value) -> Result<Value, String> {
     }
     .map_err(|e| format!("nothing written: {e}"))?;
     // The custom script first: if it can't follow, nothing is written.
-    let wct_path = std::path::Path::new(path).with_file_name("war3map.wct");
+    let wct_path = beside(path, archive, "war3map.wct");
+    let mut files = Vec::new();
     let mut wct_note = Value::Null;
-    if (!wct.0.is_empty() || wct.1 > 0) && wct_path.is_file() {
-        let code = std::fs::read(&wct_path).map_err(|e| format!("{}: {e}", wct_path.display()))?;
-        let mut custom = wct_rs::parse(&code).map_err(|e| format!("nothing written: {}: {e}", wct_path.display()))?;
+    if (!wct.0.is_empty() || wct.1 > 0)
+        && let Some(code) = crate::source::sibling(path, archive, "war3map.wct")
+    {
+        let mut custom = wct_rs::parse(&code).map_err(|e| format!("nothing written: {wct_path}: {e}"))?;
         // A trigger's piece: its place among those that have one.
         let piece = |i: usize| -> Option<usize> {
             if !custom.magic {
@@ -283,15 +301,23 @@ fn change(name: &str, args: &Value) -> Result<Value, String> {
         }
         let added = if custom.magic { wct.1 - new_comments } else { wct.1 };
         custom.triggers.extend((0..added).map(|_| wct_rs::Code(None)));
-        std::fs::write(&wct_path, custom.to_bytes().map_err(|e| format!("nothing written: {e}"))?)
-            .map_err(|e| format!("{}: {e}", wct_path.display()))?;
+        files.push((wct_path.clone(), custom.to_bytes().map_err(|e| format!("nothing written: {e}"))?));
         wct_note = json!({"written": wct_path, "pieces": custom.triggers.len()});
     }
-    crate::source::write(path, bytes)?;
+    files.push((path.to_string(), bytes));
+    crate::source::write_in(archive, &files)?;
     Ok(json!({
-        "written": path, "triggers": f.triggers.len(), "variables": f.variables.len(),
+        "written": path, "archive": archive, "triggers": f.triggers.len(), "variables": f.variables.len(),
         "categories": f.categories.len(), "custom_script": wct_note,
     }))
+}
+
+/// The file `name` in `path`'s folder, on disk or in the archive.
+pub(crate) fn beside(path: &str, archive: Option<&str>, name: &str) -> String {
+    match archive {
+        Some(_) => path.rfind(['\\', '/']).map_or(name.to_string(), |i| format!("{}{name}", &path[..=i])),
+        None => std::path::Path::new(path).with_file_name(name).to_string_lossy().into_owned(),
+    }
 }
 
 #[cfg(test)]

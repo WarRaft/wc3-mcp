@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use jass_state::{Function, Game, Said, Seat, Options, compare, families, functions, functions_as, line_diff, machinery, machinery_object, renames, state_with};
+use jass_state::{Function, Game, Said, Seat, Spell, Options, compare, families, functions, functions_as, line_diff, machinery, machinery_object, renames, state_with};
 use serde_json::{Value as Json, json};
 
 use crate::source;
@@ -45,11 +45,13 @@ pub fn tools() -> Json {
                 "project": {"type": "string", "description": "A file or folder of the project whose game's scripts are used (default: the one `path` is in)"},
                 "game": source::game_schema(),
                 "roots": source::roots_schema(),
-                "seconds": {"type": "number", "minimum": 0, "maximum": 36000, "description": "The game's time played after main (default 0: what's due at once): timers expire (their functions run, TimerStart's and TriggerRegisterTimerExpireEvent's), triggers' timer events fire (TriggerRegisterTimerEvent: elapsed time, periodic), threads that waited (TriggerSleepAction) go on, players' messages (`chat`) fire chat events, in the order of their times"},
+                "seconds": {"type": "number", "minimum": 0, "maximum": 36000, "description": "The game's time played after main (default 0: what's due at once): timers expire (their functions run, TimerStart's and TriggerRegisterTimerExpireEvent's), triggers' timer events fire (TriggerRegisterTimerEvent: elapsed time, periodic), threads that waited (TriggerSleepAction) go on, players' messages (`chat`) fire chat events, units' casts (`spells`) their spell events, in the order of their times"},
                 "renames": {"type": "boolean", "description": "With `with`: the names `with` has for what `path` names otherwise paired (by functions whose trees are the same with the file's names taken out, jass_tree's anonymize=all) and its state said with `path`'s names (default true)"},
                 "machinery": {"type": "boolean", "description": "With `with`: a build's machinery compared too, its globals and the objects they hold (JassHelper's si__, st__, sa__, f__, jasshelper__, wc3-build's wcb__) (default false: left out)"},
                 "players": {"type": "array", "items": {"oneOf": [{"type": "integer", "minimum": 0, "maximum": 27}, {"type": "object", "properties": {"id": {"type": "integer", "minimum": 0, "maximum": 27}, "name": {"type": "string"}, "computer": {"type": "boolean"}}, "required": ["id"]}]}, "description": "The players in the game (0 is Player 1): a number is a user named \"Player N\", or {id, name, computer}. They are PLAYING (GetPlayerSlotState), a user's or a computer's (GetPlayerController), named so (GetPlayerName); GetLocalPlayer is the first user. Every other slot is EMPTY. Default: none"},
                 "chat": {"type": "array", "items": {"type": "object", "properties": {"at": {"type": "number", "minimum": 0, "description": "Seconds after main, at most `seconds` (default 0)"}, "player": {"type": "integer", "minimum": 0, "maximum": 27, "description": "A user in `players`"}, "text": {"type": "string"}}, "required": ["player", "text"]}, "description": "What players type: each message fires the chat events it matches (TriggerRegisterPlayerChatEvent of its player: the whole message if exact, else a part of it, the case ignored; \"\" any), in the order registered, with GetTriggerPlayer, GetEventPlayerChatString (what was typed), GetEventPlayerChatStringMatched (what it matched) and GetTriggerEventId ConvertPlayerEvent(96). Messages at one time go in the order given, after what main set up for that time"},
+                "spells": {"type": "array", "items": {"type": "object", "properties": {"at": {"type": "number", "minimum": 0, "description": "Seconds after main, at most `seconds` (default 0)"}, "unit": {"type": "string", "description": "The caster: a global holding it (gg_unit_Hpal_0001, udg_Hero[1]), or a type's rawcode (Hpal: the first alive of it, by place)"}, "ability": {"type": "string", "description": "The ability's rawcode (A000)"}, "level": {"type": "integer", "minimum": 1, "description": "What GetUnitAbilityLevel gives for it (default: what the script gave, else 1)"}, "target": {"type": "string", "description": "At a unit, a destructable or an item, named as `unit`"}, "x": {"type": "number"}, "y": {"type": "number", "description": "At a point: GetSpellTargetX, Y, Loc (0 when not given)"}}, "required": ["unit", "ability"]}, "description": "Spells units cast: each its events CHANNEL, CAST, EFFECT, FINISH, ENDCAST one after another at that time (TriggerRegisterUnitEvent's, TriggerRegisterPlayerUnitEvent's), with GetTriggerUnit, GetSpellAbilityId, GetSpellTarget*. What the ability itself does in the game doesn't happen: the script's part alone"},
+                "calls": {"type": "integer", "minimum": 0, "maximum": 100000, "description": "Calls to show of one object at most, the first ones (default 20; `calls_total` says how many there are when more); a comparison's differing lines of one object too"},
                 "query": {"type": "string", "description": "Only objects and globals whose name has this, any case"},
                 "offset": {"type": "integer", "minimum": 0, "description": "Items to skip in each list (default 0)"},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Items to give at most in each list (default 50)"},
@@ -312,11 +314,37 @@ fn chat(args: &Json, seats: &[Seat], seconds: f64) -> Result<Vec<Said>, String> 
     Ok(out)
 }
 
+/// The tool's `spells`: `{at, unit, ability, level, target, x, y}`, within
+/// `seconds`.
+fn spells(args: &Json, seconds: f64) -> Result<Vec<Spell>, String> {
+    let Some(l) = args.get("spells") else { return Ok(Vec::new()) };
+    let l = l.as_array().ok_or("`spells` is a list")?;
+    let mut out = Vec::new();
+    for s in l {
+        let text = |k: &str| s.get(k).and_then(Json::as_str);
+        let unit = text("unit").ok_or("a spell's `unit` is a global's name or a type's rawcode")?.to_string();
+        let name = text("ability").ok_or("a spell's `ability` is a rawcode (A000)")?;
+        let code: [u8; 4] = name.as_bytes().try_into().map_err(|_| format!("a spell's ability {name:?}: a rawcode has four characters"))?;
+        let at = s.get("at").and_then(Json::as_f64).unwrap_or(0.0);
+        if !(0.0..=seconds).contains(&at) {
+            return Err(format!("a spell at {at} s: from 0 to `seconds` ({seconds})"));
+        }
+        let number = |k: &str| s.get(k).and_then(Json::as_f64).map(|v| v as f32);
+        let point = match (number("x"), number("y")) {
+            (None, None) => None,
+            (Some(x), Some(y)) => Some((x, y)),
+            _ => return Err("a spell at a point has `x` and `y`".into()),
+        };
+        out.push(Spell { at, unit, ability: i32::from_be_bytes(code), level: s.get("level").and_then(Json::as_i64).map(|l| l as i32), target: text("target").map(str::to_string), point });
+    }
+    Ok(out)
+}
+
 fn state_tool(args: &Json) -> Result<Json, String> {
     let (common, blizzard) = game_scripts(args)?;
     let seconds = args.get("seconds").and_then(Json::as_f64).unwrap_or(0.0);
     let seats = seats(args)?;
-    let game = Game { seconds, chat: chat(args, &seats, seconds)?, seats };
+    let game = Game { seconds, chat: chat(args, &seats, seconds)?, spells: spells(args, seconds)?, seats };
     let recorded = |key: &str| -> Result<Option<jass_state::State>, String> {
         let Some(p) = args.get(key).and_then(Json::as_str) else { return Ok(None) };
         let text = std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?;
@@ -329,11 +357,25 @@ fn state_tool(args: &Json) -> Result<Json, String> {
     let query = args.get("query").and_then(Json::as_str).map(str::to_lowercase);
     let wanted = |n: &str| query.as_ref().is_none_or(|q| n.to_lowercase().contains(q));
     let (offset, limit) = page(args, 50);
+    let most = args.get("calls").and_then(Json::as_u64).unwrap_or(20) as usize;
+    let first = |v: &mut Json, key: &str| {
+        if let Some(l) = v[key].as_array_mut()
+            && l.len() > most
+        {
+            let total = l.len();
+            l.truncate(most);
+            v[format!("{key}_total")] = json!(total);
+        }
+    };
     let cut = |l: Vec<Json>| json!({"total": l.len(), "items": l.into_iter().skip(offset).take(limit).collect::<Vec<_>>()});
 
     if args.get("with").is_none() && args.get("with_recorded").is_none() {
         return Ok(json!({
-            "objects": cut(here.objects.iter().filter(|(n, _)| wanted(n)).map(|(n, c)| json!({"name": n, "calls": c})).collect()),
+            "objects": cut(here.objects.iter().filter(|(n, _)| wanted(n)).map(|(n, c)| {
+                let mut v = json!({"name": n, "calls": c});
+                first(&mut v, "calls");
+                v
+            }).collect()),
             "world": cut(here.world.iter().filter(|c| wanted(c)).map(|c| json!(c)).collect()),
             "globals": cut(here.globals.iter().filter(|(n, _)| wanted(n)).map(|(n, v)| json!([n, v])).collect()),
             "problems": here.problems,
@@ -355,7 +397,11 @@ fn state_tool(args: &Json) -> Result<Json, String> {
     let c = compare(&here, &there, keep, &fams);
     let only_here: Vec<Json> = c.only_here.iter().filter(|n| wanted(n)).map(|n| json!(n)).collect();
     let only_there: Vec<Json> = c.only_there.iter().filter(|n| wanted(n)).map(|n| json!(n)).collect();
-    let other: Vec<Json> = c.other_calls.iter().filter(|(a, b, _)| wanted(a) || wanted(b)).map(|(a, b, d)| if a == b { json!({"name": a, "diff": d}) } else { json!({"name": a, "there": b, "diff": d}) }).collect();
+    let other: Vec<Json> = c.other_calls.iter().filter(|(a, b, _)| wanted(a) || wanted(b)).map(|(a, b, d)| {
+        let mut v = if a == b { json!({"name": a, "diff": d}) } else { json!({"name": a, "there": b, "diff": d}) };
+        first(&mut v, "diff");
+        v
+    }).collect();
     let world: Vec<Json> = c.world.iter().filter(|(w, _)| wanted(w)).map(|(w, n)| json!([w, n])).collect();
     let globals: Vec<Json> = c.globals.iter().filter(|(k, _, _)| wanted(k)).map(|(k, a, b)| json!([k, a, b])).collect();
     let same = other.is_empty() && world.is_empty() && globals.is_empty() && only_here.is_empty() && only_there.is_empty() && c.instances.iter().all(|x| x.only_here.is_empty() && x.only_there.is_empty());

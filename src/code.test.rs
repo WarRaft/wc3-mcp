@@ -455,3 +455,26 @@ fn an_expression_made_a_local_and_inlined_back_by_the_tools() {
     assert_eq!((r["kind"].as_str(), r["count"].as_u64()), (Some("local"), Some(1)), "{r}");
     assert_eq!(std::fs::read_to_string(dir.join("a.j")).unwrap(), src);
 }
+
+/// The script a root has, made anew by a build: its problems not said, as
+/// in the editor. Nothing to make one of: the map's code.
+#[test]
+fn an_old_script_of_a_root() {
+    let dir = temp("old-script");
+    let proj = project(&dir);
+    std::fs::remove_file(proj.join("a.j")).unwrap();
+    std::fs::remove_file(proj.join("b.j")).unwrap();
+    let game = dir.join("game");
+    write(&proj.join("wc3.bni"), &format!("[project]\ngame={}\n[map]\nroot=root\n[code]\nsources=src\n", game.display()));
+    write(&proj.join("root/war3map.j"), "function main takes nothing returns nothing\n    call Missing()\nendfunction\n");
+    let alone = run(json!({"path": proj})).unwrap();
+    assert_eq!((alone["by_file"][0][0].as_str(), alone["left_out"].as_array().unwrap().len()), (Some("root/war3map.j"), 0), "{alone}");
+    write(&proj.join("src/a.j"), "function F takes nothing returns nothing\nendfunction\n");
+    let r = run(json!({"path": proj})).unwrap();
+    assert!(r["by_file"].as_array().unwrap().iter().all(|f| f[0] != "root/war3map.j"), "{r}");
+    assert_eq!(r["left_out"][0][0], "root/war3map.j", "{r}");
+    // The code gone: the map's again.
+    std::fs::remove_file(proj.join("src/a.j")).unwrap();
+    let r = run(json!({"path": proj})).unwrap();
+    assert!(r["by_file"].as_array().unwrap().iter().any(|f| f[0] == "root/war3map.j"), "{r}");
+}

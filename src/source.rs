@@ -34,6 +34,23 @@ pub fn write(path: &str, data: impl AsRef<[u8]>) -> Result<(), String> {
     std::fs::write(path, data).map_err(|e| format!("{path}: {e}"))
 }
 
+/// Writes files each to its place on disk, which must exist, or all at
+/// once into `archive` (their names in it).
+pub fn write_in(archive: Option<&str>, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    let Some(archive) = archive else {
+        return files.iter().try_for_each(|(p, b)| write(p, b));
+    };
+    let mut w = storm_rs::MpqArchiveWriter::open(archive).map_err(|e| format!("{archive}: {e}"))?;
+    for (name, bytes) in files {
+        let name = storm_rs::archive::mpq_name(name);
+        w.add_file(&name, bytes, &Default::default()).map_err(|e| format!("{archive}: {name}: {e}"))?;
+    }
+    w.finish().map_err(|e| format!("{archive}: {e}"))?;
+    // What was replaced gives its room back.
+    let _ = storm_rs::archive::compact::compact_archive(archive);
+    Ok(())
+}
+
 /// Writes a file made here (`new`) or changed on disk ([`write`]).
 pub fn write_made(path: &str, new: bool, data: impl AsRef<[u8]>) -> Result<(), String> {
     match new {

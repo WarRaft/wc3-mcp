@@ -125,3 +125,46 @@ fn a_project_of_an_angelscript_map() {
     assert_eq!(b["compare"], json!({"files_same": 1, "changed": ["scripts\\a.as"], "only_new": [], "only_old": []}), "{b}");
     let _ = std::fs::remove_dir_all(&d);
 }
+
+/// `keep`: the map its own name, the one root, a build of it with src/;
+/// its triggers' code taken out into src/.
+#[test]
+fn a_map_kept_as_it_is_and_its_code_taken_out() {
+    let d = temp("keep");
+    let files = d.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let text = "[wtg]\nversion=7\ngame=2\n\n[category]\nindex=0\nname=\"Spells\"\n\n[trigger]\nname=\"Fire Ball\"\ncategory=0\ncustom_text=1\n\n[trigger]\nname=\"Old\"\ncategory=0\ncustom_text=1\nenabled=0\n\n[trigger]\nname=\"Plain\"\ncategory=0\naction=DoNothing()\n";
+    let p = wtg_rs::text::from_text(text, None);
+    std::fs::write(files.join("war3map.wtg"), p.file.unwrap_or_else(|| panic!("{:?}", p.errors)).to_bytes().unwrap()).unwrap();
+    let code = "struct Ball\r\n    real timer\r\nendstruct\r\nfunction InitTrig_Fire_Ball takes nothing returns nothing\r\n    set gg_trg_Fire_Ball = CreateTrigger()\r\nendfunction\r\n";
+    let custom = wct_rs::CustomText { magic: false, version: 1, comment: vec![], header: wct_rs::Code::new(b"globals\r\n    integer udg_n = 1\r\nendglobals"), triggers: vec![wct_rs::Code::new(code.as_bytes()), wct_rs::Code::new(b"// old"), wct_rs::Code(None)] };
+    std::fs::write(files.join("war3map.wct"), custom.to_bytes().unwrap()).unwrap();
+    let p = d.join("proj");
+    std::fs::create_dir_all(&p).unwrap();
+    let map = p.join("Hero Map.w3x");
+    crate::mpq::call("mpq_create", &json!({"path": map, "dir": files})).unwrap().unwrap();
+
+    let r = run("project_new", json!({"path": p, "map": "Hero Map.w3x", "keep": true})).unwrap();
+    assert!(map.exists() && !p.join("root").exists() && p.join("src").is_dir(), "{r}");
+    let bni = std::fs::read_to_string(p.join("wc3.bni")).unwrap();
+    assert!(bni.contains("[map]\nroot=\"Hero Map.w3x\"\n") && bni.contains("sources=src\n") && !bni.contains("root=root"), "{bni}");
+
+    let wct = |args: Value| crate::wct::call("wct_extract", &args).unwrap();
+    let r = wct(json!({"archive": map, "into": p.join("src"), "dry_run": true})).unwrap();
+    assert_eq!((&r["triggers"], &r["off"]), (&json!(["Fire Ball"]), &json!(["Old"])), "{r}");
+    assert!(!p.join("src/_custom.j").exists());
+    let r = wct(json!({"archive": map, "into": p.join("src")})).unwrap();
+    assert_eq!(r["files"], json!(["_custom.j", "Fire_Ball.j"]), "{r}");
+    assert_eq!((r["left"][0][0].as_str(), r["left"][1][0].as_str(), r["notes"].as_array().unwrap().len()), (Some("Old"), Some("Plain"), 0), "{r}");
+    let file = std::fs::read_to_string(p.join("src/Fire_Ball.j")).unwrap();
+    assert!(file.starts_with("// @vjass.enable=1\nstruct Ball\n") && file.contains("    trigger gg_trg_Fire_Ball = null\n") && file.ends_with("    call InitTrig_Fire_Ball()\nendfunction\n"), "{file}");
+    // Off the map, the others' pieces with them; the map as it was kept.
+    let l = crate::wtg::call("wtg_list", &json!({"archive": map})).unwrap().unwrap();
+    assert_eq!((l["triggers"][0]["name"].as_str(), l["triggers_total"].as_u64()), (Some("Old"), Some(2)));
+    let left = wct_rs::parse(&crate::source::read_bytes("war3map.wct", map.to_str()).unwrap()).unwrap();
+    assert_eq!((left.header.text(), left.triggers.len(), left.triggers[0].text()), (&b""[..], 2, &b"// old"[..]));
+    assert!(crate::source::read_bytes("war3map.wct", r["backup"].as_str()).is_ok_and(|b| wct_rs::parse(&b).unwrap().triggers.len() == 3));
+    // Files there already: nothing written.
+    assert!(wct(json!({"archive": r["backup"], "into": p.join("src")})).unwrap_err().contains("is there already"));
+    let _ = std::fs::remove_dir_all(&d);
+}

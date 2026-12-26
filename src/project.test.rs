@@ -74,9 +74,9 @@ fn other_tools_take_the_projects_layers() {
     // `project` names it for a file outside it.
     let outside = dir.join("war3map.wtg");
     std::fs::copy(&wtg, &outside).unwrap();
-    let e = crate::wtg::call("wtg_list", &json!({"path": outside})).unwrap().unwrap_err();
+    let e = crate::wtg::call("wtg_get", &json!({"path": outside, "trigger": [0]})).unwrap().unwrap_err();
     assert!(e.contains("no wc3.bni of a project above"), "{e}");
-    assert!(crate::wtg::call("wtg_list", &json!({"path": outside, "project": dir.join("proj")})).unwrap().is_ok());
+    assert!(crate::wtg::call("wtg_get", &json!({"path": outside, "trigger": [0], "project": dir.join("proj")})).unwrap().is_ok());
     // Given `roots` win: without the patch, the native is unknown.
     let e = crate::wtg::call("wtg_list", &json!({"path": wtg, "roots": []})).unwrap().unwrap_err();
     assert!(e.contains("PauseGame"), "{e}");

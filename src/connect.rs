@@ -148,6 +148,42 @@ pub fn mcp_json(project: &Path) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Claude Code's program: on the `PATH`, else where its installers put it
+/// (an editor started from the Dock has a short `PATH`).
+pub fn claude() -> Option<PathBuf> {
+    let name = if cfg!(windows) { "claude.exe" } else { "claude" };
+    let home = std::env::var_os(HOME).map(PathBuf::from);
+    let mut places: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
+    places.extend(home.iter().flat_map(|h| [h.join(".local/bin"), h.join(".claude/local")]));
+    places.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
+    places.into_iter().map(|d| d.join(name)).find(|f| f.is_file())
+}
+
+/// The server `wc3` given to Claude Code for every folder (its user scope,
+/// by its own `claude mcp add`), so an agent has it before there's a
+/// project, to make one: `made`, `kept` (it has one named so already), or
+/// `by hand: <the command>` when Claude Code isn't found.
+pub fn everywhere() -> Result<String, String> {
+    let to = stable().ok_or_else(|| format!("no home folder (${HOME})"))?;
+    everywhere_by(claude().as_deref(), &to)
+}
+
+pub(crate) fn everywhere_by(claude: Option<&Path>, wc3: &Path) -> Result<String, String> {
+    let add = ["mcp", "add", "--scope", "user", "wc3", "--"];
+    let Some(claude) = claude else {
+        return Ok(format!("by hand: claude {} \"{}\" mcp", add.join(" "), wc3.display()));
+    };
+    let run = |c: &mut std::process::Command| c.stdin(std::process::Stdio::null()).output().map_err(|e| format!("{}: {e}", claude.display()));
+    if run(std::process::Command::new(claude).args(["mcp", "get", "wc3"]))?.status.success() {
+        return Ok("kept".into());
+    }
+    let out = run(std::process::Command::new(claude).args(add).arg(wc3).arg("mcp"))?;
+    if out.status.success() {
+        return Ok("made".into());
+    }
+    Err(format!("claude mcp add: {}", String::from_utf8_lossy(if out.stderr.is_empty() { &out.stdout } else { &out.stderr }).trim()))
+}
+
 #[cfg(test)]
 #[path = "connect.test.rs"]
 mod tests;

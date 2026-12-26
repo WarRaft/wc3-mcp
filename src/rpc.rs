@@ -145,6 +145,22 @@ fn call(params: &Value) -> Value {
     }
 }
 
+/// The tool `name` run on `args`, by its own code: what `wc3 tool <name>`
+/// gives VS Code's commands, so they do as an agent does. A picture's data
+/// is left out (the answer names its file).
+pub fn tool(name: &str, args: &Value) -> Result<Value, String> {
+    if !all_tools().iter().any(|t| t["name"] == name) {
+        return Err(format!("no tool {name}"));
+    }
+    if let Some(e) = unknown(name, args) {
+        return Err(e);
+    }
+    let v = answer_of(name, args)?;
+    let Some(content) = v.get("mcp_content").and_then(Value::as_array) else { return Ok(v) };
+    let text = content.iter().find_map(|c| c["text"].as_str()).unwrap_or("");
+    Ok(serde_json::from_str(text).unwrap_or_else(|_| json!(text)))
+}
+
 fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
     let args = args.clone();
     crate::mpq::call(name, &args)
@@ -170,6 +186,7 @@ fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
         .or_else(|| crate::w3g::call(name, &args))
         .or_else(|| crate::wct::call(name, &args))
         .or_else(|| crate::shd::call(name, &args))
+        .or_else(|| crate::play::call(name, &args))
         .or_else(|| crate::warraft::call(name, &args))
         .or_else(|| crate::doo::call(name, &args))
         .or_else(|| crate::wtg::call(name, &args))
@@ -188,7 +205,7 @@ fn answer_of(name: &str, args: &Value) -> Result<Value, String> {
 
 /// Tasks that take several tools: the words they're asked by, and the
 /// steps (`tool_help`'s `task` gives the one meant).
-const FLOWS: [(&str, &[&str]); 3] = [
+const FLOWS: [(&str, &[&str]); 5] = [
     (
         "make project from existing map take apart script files folder check build convert",
         &[
@@ -199,6 +216,25 @@ const FLOWS: [(&str, &[&str]); 3] = [
             "code_check {path}: the code's problems; trg_extract and jass_split take triggers and a big war3map.j apart into files",
             "project_build {path, compare: the copy in .backup/}: the map in build/, what differs from the old script; read its `errors` and `notes`",
             "mpq_verify {path: build/map.w3x}; test_map only when the user asks",
+        ],
+    ),
+    (
+        "take code out of triggers custom text script wct keep map w3x archive as it is world editor files",
+        &[
+            "project_new {path: the folder the map is in, map: its name there, keep: true, game}: wc3.bni; the map stays the .w3x it is, the code in src/ (a project already: nothing to do)",
+            "wtg_list {archive: the map}: its triggers, which have custom text",
+            "wct_extract {archive: the map, into: src}: the code of its custom text triggers and its custom script in files, the triggers off the map, its copy in .backup/",
+            "trg_extract {archive: the map, dir}: GUI triggers, when they're to be files too; then wtg_delete {archive, trigger}",
+            "code_check {path}: the code's problems",
+            "project_build {path, compare: the copy in .backup/}: the map in build/ with the code in it",
+        ],
+    ),
+    (
+        "play run game scenario click key screenshot picture see check spell effect works background",
+        &[
+            "jass_state {path, seconds, chat, spells}: what the script does, with no game: seconds",
+            "game_play {path, steps: \"3s shot\\n4s click 0.5 0.4 ...\"}: the map built and played out of sight, its pictures and state",
+            "test_map: the user plays it (only when they ask); ui_start to edit its frames",
         ],
     ),
     (
@@ -416,6 +452,7 @@ fn tools() -> Value {
     all.extend(crate::w3g::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wct::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::shd::tools().as_array().cloned().unwrap_or_default());
+    all.extend(crate::play::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::warraft::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::doo::tools().as_array().cloned().unwrap_or_default());
     all.extend(crate::wtg::tools().as_array().cloned().unwrap_or_default());

@@ -122,7 +122,7 @@ fn shot(args: &Value) -> Result<Value, String> {
 
 /// wc3-run's BMP (`write_bmp`: 32 bits, BGRA, its first row the top one
 /// when its height is negative).
-fn picture(b: &[u8]) -> Option<blp::image::RgbaImage> {
+pub(crate) fn picture(b: &[u8]) -> Option<blp::image::RgbaImage> {
     let word = |at: usize| Some(i32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?));
     let (from, w, h) = (word(10)? as usize, word(18)?, word(22)?);
     let (width, height) = (u32::try_from(w).ok().filter(|w| *w > 0)?, h.unsigned_abs());

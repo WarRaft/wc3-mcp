@@ -27,7 +27,9 @@ fn list_get_set_new_delete_with_the_custom_script() {
     std::fs::write(&wct, custom.to_bytes().unwrap()).unwrap();
     let g = json!([game]);
 
-    assert!(run("wtg_list", json!({"path": path})).unwrap_err().contains("UI\\TriggerData.txt"));
+    // The list alone needs no game; the text does.
+    assert_eq!(run("wtg_list", json!({"path": path})).unwrap()["triggers"][0]["actions"], 1);
+    assert!(run("wtg_get", json!({"path": path, "trigger": ["A"]})).unwrap_err().contains("UI\\TriggerData.txt"));
     let l = run("wtg_list", json!({"path": path, "game": g})).unwrap();
     assert_eq!((l["triggers"][0]["name"].clone(), l["triggers"][0]["actions"].clone()), (json!("A"), json!(1)));
     assert_eq!(l["triggers"][0]["category_name"], "Init");
@@ -85,4 +87,27 @@ fn a_131_file_kept_of_its_layout() {
     let wtg_rs::File::Tree(t) = wtg_rs::parse_any(&std::fs::read(&path).unwrap(), &data).unwrap() else { panic!("written as classic") };
     let ids: Vec<(u32, u32)> = t.elements.iter().filter_map(|e| if let wtg_rs::Element::Trigger { kind, id, .. } = e { Some((*kind, *id)) } else { None }).collect();
     assert_eq!(ids, [(8, 0x0300_0000), (8, 0x0300_0001)]);
+}
+
+/// In a map: a trigger set and deleted, its piece with it.
+#[test]
+fn changed_inside_a_map() {
+    let dir = temp("inside");
+    let game = dir.join("game");
+    std::fs::create_dir_all(game.join("UI")).unwrap();
+    std::fs::write(game.join("UI/TriggerData.txt"), DATA).unwrap();
+    let files = dir.join("files");
+    std::fs::create_dir_all(&files).unwrap();
+    let text = "[wtg]\nversion=7\ngame=2\n\n[category]\nindex=0\nname=\"Init\"\n\n[trigger]\nname=\"A\"\ncategory=0\nevent=MapInitializationEvent()\naction=DoNothing()\n\n[trigger]\nname=\"B\"\ncategory=0\naction=DoNothing()\n";
+    std::fs::write(files.join("war3map.wtg"), wtg_rs::text::from_text(text, None).file.unwrap().to_bytes().unwrap()).unwrap();
+    let custom = wct_rs::CustomText { magic: false, version: 1, comment: vec![], header: wct_rs::Code::new(b""), triggers: vec![wct_rs::Code::new(b"// a"), wct_rs::Code::new(b"// b")] };
+    std::fs::write(files.join("war3map.wct"), custom.to_bytes().unwrap()).unwrap();
+    let map = dir.join("m.w3x");
+    crate::mpq::call("mpq_create", &json!({"path": map, "dir": files})).unwrap().unwrap();
+    run("wtg_set", json!({"archive": map, "game": [game], "trigger": "B", "text": "[trigger]\nname=\"C\"\ncategory=0\naction=TriggerSleepAction(\"2.00\")\n"})).unwrap();
+    let r = run("wtg_delete", json!({"archive": map, "trigger": ["A"]})).unwrap();
+    assert_eq!((r["triggers"].as_u64(), r["custom_script"]["pieces"].as_u64()), (Some(1), Some(1)), "{r}");
+    assert_eq!(run("wtg_list", json!({"archive": map})).unwrap()["triggers"][0]["name"], "C");
+    let wct = crate::source::read_bytes("war3map.wct", map.to_str()).unwrap();
+    assert_eq!(wct_rs::parse(&wct).unwrap().triggers[0].text(), b"// b");
 }
