@@ -1,6 +1,6 @@
 //! The project tools: a project's settings, its `wc3.bni` (what the
 //! editor reads: `[project] game=`, `[map] root=`, `[code] sources=`,
-//! `[build]`, `[lint]`; see the wc3-rs README, "Projects"). The other
+//! `[build]`, `[lint]`; see wc3-rs's docs/projects.md). The other
 //! tools take their `game` and `roots` from the project of the file they
 //! work on when not given (`source::lookup`), so these are for seeing
 //! and changing those settings.
