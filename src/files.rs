@@ -194,16 +194,15 @@ fn object_paths(game: &Game, args: &Value, out: &mut Vec<Named>) {
                 let Some(f) = meta.get(m.field) else { continue };
                 let Some(res) = field_kind(&f.ty) else { continue };
                 let w3abdhqtu_rs::Value::Str(v) = &m.value else { continue };
-                // A doodad's or destructable's model of variations is
-                // its name and a number (Barricade0.mdx): the first.
-                let varied = matches!(kind, w3abdhqtu_rs::Kind::Doodad | w3abdhqtu_rs::Kind::Destructable)
-                    && res == Res::Model
-                    && f.key.eq_ignore_ascii_case("file")
-                    && types.number(kind, &id.to_string(), "numVar").is_some_and(|n| n > 1.0);
+                // A doodad's or destructable's model may be one of
+                // variations (Barricade0.mdx): the first, as it's drawn.
+                let placed = matches!(kind, w3abdhqtu_rs::Kind::Doodad | w3abdhqtu_rs::Kind::Destructable) && res == Res::Model && f.key.eq_ignore_ascii_case("file");
+                let drawn = placed.then(|| wc3_editor::placed::model_of(&types, id, 0, false)).flatten().and_then(|m| m.paths).unwrap_or_default();
+                let drawn = drawn.iter().find(|p| game.find_resource(p, Res::Model).is_some()).or(drawn.first());
                 for part in v.split(',').filter(|p| !no_path(p)) {
                     let level = if m.level > 0 { format!("[{}]", m.level) } else { String::new() };
                     let part = part.trim();
-                    let path = if varied { format!("{}0", resource::stem(part)) } else { part.to_string() };
+                    let path = drawn.cloned().unwrap_or_else(|| part.to_string());
                     out.push(Named { path, kind: res, at: format!("{file} {id} {}{level}", m.field) });
                 }
             }
