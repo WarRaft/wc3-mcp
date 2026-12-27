@@ -74,7 +74,7 @@ fn initialize(params: &Value) -> Value {
             with the map's object data over them), obj_find finds objects (the game's and the map's) by name \
             or a field's value (HP > 1000); \
             the game's files through a project's layers: game_read one, game_find whether paths are there and \
-            where from (or names by a mask), game_missing the paths a map names that nothing has; \
+            where from (or names by a mask), game_path the path a file on disk has in the map's data, game_missing the paths a map names that nothing has; \
             textures: blp_image shows a BLP, DDS, TGA as a picture, blp_write makes a BLP of a PNG ...; \
             TRIGSTR_<n> values show as their text from the map's war3map.wts. String tables \
             (war3map.wts): wts_list, wts_get, wts_resolve, wts_lint, and wts_set to change one. \

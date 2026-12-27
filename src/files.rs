@@ -3,7 +3,7 @@
 //! one file, `game_find` whether paths are there and where from (a
 //! resource as the game looks it up: `wc3_build::resource`, its extension
 //! dropped and its kind's tried, the first found), or the names matching
-//! a mask; `game_missing` the paths a map names that neither its files
+//! a mask; `game_path` the path a file on disk has there; `game_missing` the paths a map names that neither its files
 //! (its imports) nor the game's have.
 
 use serde_json::{Value, json};
@@ -53,6 +53,18 @@ pub fn tools() -> Value {
             },
         },
         {
+            "name": "game_path",
+            "description": "The path a map's data names a file on disk by (C:\\Work\\src\\Units\\A.mdx, src a root: Units\\A.mdx), checked: the file in one of the map's roots, of the `kind` the field takes, and the one the game takes by that path; else an error saying why not. What VS Code does with a file dropped on a field from its Explorer.",
+            "inputSchema": {
+                "type": "object",
+                "properties": with(json!({
+                    "file": {"type": "string", "description": "The file on disk, or inside a map (map.w3x/war3mapImported/A.blp)"},
+                    "kind": {"type": "string", "enum": ["texture", "model", "sound"], "description": "What the field takes (without it: any file)"},
+                })),
+                "required": ["file"],
+            },
+        },
+        {
             "name": "game_missing",
             "description": "The paths a project's map names that neither the map's files (its imports) nor the game's have, each looked up as the game does (its kind's extensions, the first found): the object data's models, icons and textures (war3map.w3u ... fields of those types the map sets), the sounds' files (war3map.w3s), and the paths in the map's script (war3map.j or war3map.lua: string literals ending .mdx .mdl .blp .tga .dds .wav .mp3 .flac .ogg). Each with where it's named.",
             "inputSchema": {"type": "object", "properties": layers},
@@ -65,6 +77,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
     Some(match name {
         "game_read" => read(args),
         "game_find" => find(args),
+        "game_path" => path(args),
         "game_missing" => missing(args),
         _ => return None,
     })
@@ -154,6 +167,16 @@ fn find(args: &Value) -> Result<Value, String> {
         })
         .collect();
     Ok(json!({"files": found}))
+}
+
+fn path(args: &Value) -> Result<Value, String> {
+    let file = crate::source::arg_str(args, "file")?;
+    let file = std::path::absolute(file).map_err(|e| format!("{file}: {e}"))?;
+    let lookup = crate::source::lookup(args);
+    if lookup.roots.is_empty() {
+        return Err(format!("no map's folders to look in: {}", crate::source::layers_named(args)));
+    }
+    Ok(json!({"path": lookup.path_of(&file, kind_arg(args)?)?}))
 }
 
 /// A path a map names, and where.

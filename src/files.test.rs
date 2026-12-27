@@ -60,6 +60,15 @@ fn files_found_and_names_by_a_mask() {
 }
 
 #[test]
+fn a_file_on_disk_as_a_path() {
+    let (dir, layers) = setup("path");
+    let at = |f: &str| with(&layers, json!({"file": dir.join(f), "kind": "texture"}));
+    assert_eq!(run("game_path", at("map/war3mapImported/Mine.tga")).unwrap()["path"], "war3mapImported\\Mine.tga");
+    assert!(run("game_path", at("map/war3map.j")).unwrap_err().contains("isn't a texture"));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_paths_a_map_names_that_nothing_has() {
     let (dir, layers) = setup("missing");
     let mut masked = layers.clone();
