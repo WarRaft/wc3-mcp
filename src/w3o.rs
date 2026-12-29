@@ -69,6 +69,12 @@ fn split(args: &Value) -> Result<Value, String> {
     let mut written = Vec::new();
     for d in c.kinds.iter().flatten() {
         let file = folder.join(format!("war3map.{}", d.kind.extension()));
+        // (Kept there as its text: that written.)
+        if wc3_server::text_form::at(&file.to_string_lossy()).is_some() {
+            crate::obj::save(args, &file.to_string_lossy(), d)?;
+            written.push(format!("{}.bni", file.display()));
+            continue;
+        }
         std::fs::write(&file, d.to_bytes().map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", file.display()))?;
         written.push(file.to_string_lossy().into_owned());
     }
@@ -86,7 +92,13 @@ fn join(args: &Value) -> Result<Value, String> {
     for kind in w3o_rs::KINDS {
         let name = format!("war3map.{}", kind.extension());
         let bytes = match (folder, archive) {
-            (Some(f), _) => std::fs::read(std::path::Path::new(f).join(&name)).ok(),
+            (Some(f), _) => {
+                let file = std::path::Path::new(f).join(&name).to_string_lossy().into_owned();
+                match wc3_server::text_form::at(&file).is_some() || std::path::Path::new(&file).is_file() {
+                    true => Some(crate::obj::read(args, &file, None)?),
+                    false => None,
+                }
+            }
             (_, a) => crate::source::read_bytes(&name, a).ok(),
         };
         if let Some(bytes) = bytes {

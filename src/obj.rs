@@ -152,7 +152,7 @@ fn string<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
 }
 
 fn kind(path: &str) -> Result<Kind, String> {
-    Kind::from_path(path).ok_or(format!(
+    wc3_server::text_form::kind_of(path).ok_or(format!(
         "{path} isn't object data: .w3a .w3b .w3d .w3h .w3q .w3t .w3u"
     ))
 }
@@ -167,7 +167,7 @@ fn metadata(args: &Value, kind: Kind) -> Metadata {
 fn open(args: &Value) -> Result<File, String> {
     let path = string(args, "path")?;
     let kind = kind(path)?;
-    let bytes = crate::source::read_bytes(path, args.get("archive").and_then(Value::as_str))?;
+    let bytes = read(args, path, args.get("archive").and_then(Value::as_str))?;
     let data = w3abdhqtu_rs::parse(&bytes, kind).map_err(|e| format!("{path}: {e}"))?;
     Ok(File {
         data,
@@ -180,13 +180,33 @@ fn open(args: &Value) -> Result<File, String> {
 fn open_disk(args: &Value) -> Result<(String, ObjectData), String> {
     let path = string(args, "path")?;
     let kind = kind(path)?;
-    let bytes = crate::source::read_bytes(path, None)?;
+    let bytes = read(args, path, None)?;
     let data = w3abdhqtu_rs::parse(&bytes, kind).map_err(|e| format!("{path}: {e}"))?;
     Ok((path.to_string(), data))
 }
 
-fn save(path: &str, data: &ObjectData) -> Result<(), String> {
+/// The file `path`'s bytes: the game's file, or its text form on disk
+/// (`war3map.w3u.bni`, named or there in its place) as it.
+pub fn read(args: &Value, path: &str, archive: Option<&str>) -> Result<Vec<u8>, String> {
+    if archive.is_none()
+        && let Some(text) = wc3_server::text_form::at(path)
+    {
+        let bytes = std::fs::read(&text).map_err(|e| format!("{}: {e}", text.display()))?;
+        return wc3_server::text_form::to_bytes(&text.to_string_lossy(), &bytes, &metadata(args, kind(path)?));
+    }
+    crate::source::read_bytes(path, archive)
+}
+
+/// Written as it's kept: a text form's lines that change, the rest of it
+/// as it was.
+pub fn save(args: &Value, path: &str, data: &ObjectData) -> Result<(), String> {
     let bytes = data.to_bytes().map_err(|e| format!("{path}: {e}"))?;
+    if let Some(text) = wc3_server::text_form::at(path) {
+        let name = text.to_string_lossy();
+        let old = std::fs::read(&text).map(wc3_server::document::decode).map_err(|e| format!("{name}: {e}"))?;
+        let new = wc3_server::text_form::updated(&name, &old, &bytes, &metadata(args, data.kind))?;
+        return wc3_server::text_form::write_whole(&text, new.as_bytes());
+    }
     crate::source::write(path, bytes)
 }
 
@@ -533,7 +553,7 @@ fn set(args: &Value) -> Result<Value, String> {
         }
     }
     let after = object.mods().find(|m| at(m)).map(|m| value_json(&m.value));
-    save(&path, &data)?;
+    save(args, &path, &data)?;
     Ok(
         json!({"object": id_text(id), "field": id_text(field), "level": level, "column": column, "before": before, "after": after}),
     )
@@ -555,7 +575,7 @@ fn new(args: &Value) -> Result<Value, String> {
         Vec::new()
     };
     data.customs.push(Object { base, id, sets });
-    save(&path, &data)?;
+    save(args, &path, &data)?;
     Ok(json!({"added": id_text(id), "base": id_text(base)}))
 }
 
@@ -568,7 +588,7 @@ fn delete(args: &Value) -> Result<Value, String> {
     } else {
         data.originals.remove(i);
     }
-    save(&path, &data)?;
+    save(args, &path, &data)?;
     Ok(json!({"removed": id_text(id), "table": if custom { "custom" } else { "original" }}))
 }
 

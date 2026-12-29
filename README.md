@@ -38,7 +38,7 @@ the editor and the model see the same thing. The `wc3` binary ships it as
   | `transitions.rs` | `screen_transitions` `screen_transition_code` |
   | `fdf.rs`, `txt2.rs` | `fdf_frames`; `txt2_syntax` `txt2_check` `txt2_outline` `txt2_get` `txt2_html` |
   | `mdx.rs` | `mdx_info` `mdx_text` `mdx_edit` `mdx_write` `mdx_export` |
-  | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_check_we` |
+  | `project.rs`, `maps.rs` | `project_info` `project_write` `project_build`; `project_new` `map_new` `map_info` `map_names` `map_to_folder` `map_text` `map_check_we` |
   | `code.rs`, `nav.rs` | `code_check` `code_format` `code_fix` `jass_split` `jass_rename` `code_move` `code_extract` `code_extract_local` `code_inline` `code_natives` `code_cut` `jass_build` `jass_natives` (the project's model kept between calls: `workspace()`); `code_definition` `code_references` `code_symbols` |
   | `script.rs` | `jass_tree` `jass_state` (over the crate jass-state) |
   | `warraft.rs` | `warraft_upload`, `warraft_post`, `warraft_previews`, `asset_add` |
@@ -420,6 +420,7 @@ or `game` and `roots`:
 | `map_info` | a map's `HM3W` header (what the lobby shows) and its named and nameless files |
 | `map_names` | a protected map's files' names found again (`deep`: every string with every extension), its `(listfile)` written when asked |
 | `map_to_folder` | a map's named files into a folder, the project's `[map] root=` the folder in its place |
+| `map_text` | object data kept on disk as its text (`war3map.w3u.bni` in place of `war3map.w3u`) and back: a file, a folder, a project; the `obj_*` tools read and write either |
 | `mdx_frames` | a model's animation recorded as an animated WebP with transparency (or PNGs, a sheet, a GIF), drawn by the WC3 extension's model viewer in VS Code through its bridge (`WC3_BRIDGE`, else its `bridge.json`): the animation, fps, scale, quality, angles, the camera turned round and above, the part of the view kept; its first frame given back |
 | `image_grid_cut` | a sheet of pictures cut into cells (an offset and a cell's size on each side, guessed when left out), written as <name>_<row>_<column>; empty ones left out; gives back the sheet with the grid drawn |
 | `rmbg_models` | the background-removal networks (U2-Net, IS-Net, BiRefNet, BEN2 …, the user's own): downloaded, an update, or not; ONNX Runtime's state; where they're kept (`WC3_RMBG_HOME`, else the WC3 extension's global storage of VS Code: shared with it) |

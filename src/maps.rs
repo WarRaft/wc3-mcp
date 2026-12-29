@@ -67,6 +67,15 @@ pub fn tools() -> Value {
             }, "required": ["path"]},
         },
         {
+            "name": "map_text",
+            "description": "A map's binary files kept on disk as their text, for version control, and back (the extension's Convert to Text, Convert to Binary): war3map.w3u.bni in place of war3map.w3u, the same map to the build, the World Editor and the obj_* tools, which write whichever there is. Object data (.w3u .w3t .w3b .w3d .w3a .w3h .w3q). The other form goes only when the new one gives the same file back (but each field's `end` id, which the game doesn't read, put to 0); comments of a text are lost in the binary. To text, .gitattributes is written too. `files` in the answer: from, to, and `error` where one stays as it was; `both`: the other form is there already, `replace` makes it anew.",
+            "inputSchema": {"type": "object", "properties": {
+                "path": {"type": "string", "description": "A file; a folder (every one in it); a project's folder or wc3.bni (its folder roots)"},
+                "to": {"type": "string", "enum": ["text", "binary"]},
+                "replace": {"type": "boolean", "description": "Over the other form when both are there (false)"},
+            }, "required": ["path", "to"]},
+        },
+        {
             "name": "map_check_we",
             "description": "Checks our tools against the original World Editor (1.26a's worldedit.exe, run with no window by wc3-we; 10 to 60 s a map): it opens and saves each map, then of what it saved each file we read is written back and must be the same bytes, the pathing and minimap icons (and, asked, the shadows) are made anew, and the map is built, its war3map.j compared with World Editor's function by function. Gives per map what's the same and what differs. The maps aren't changed.",
             "inputSchema": {"type": "object", "properties": {
@@ -89,9 +98,59 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
         "map_info" => map_info(args),
         "map_names" => map_names(args),
         "map_to_folder" => map_to_folder(args),
+        "map_text" => map_text(args),
         "map_check_we" => check_we(args),
         _ => return None,
     })
+}
+
+fn map_text(args: &Value) -> Result<Value, String> {
+    let path = PathBuf::from(crate::source::arg_str(args, "path")?);
+    let text = match crate::source::arg_str(args, "to")? {
+        "text" => true,
+        "binary" => false,
+        other => return Err(format!("`to` is text or binary, not {other}")),
+    };
+    let replace = args.get("replace").and_then(Value::as_bool).unwrap_or(false);
+    let is_project = wc3_server::project::is_manifest(&path) || path.join(wc3_server::project::MANIFEST).is_file();
+    let manifest = if is_project { wc3_server::project::find_manifest(&path.join("x")).or_else(|| wc3_server::project::find_manifest(&path)) } else { wc3_server::project::find_manifest(&path) };
+    let folders = match (&manifest, is_project) {
+        (Some(m), true) => {
+            let dir = m.parent().unwrap_or(Path::new(""));
+            let (p, _) = wc3_server::project::load(dir, &std::fs::read_to_string(m).map_err(|e| format!("{}: {e}", m.display()))?);
+            let roots: Vec<PathBuf> = p.roots.iter().filter(|r| r.is_dir()).cloned().collect();
+            if roots.is_empty() {
+                return Err(format!("{}: no folder among its roots: a map's archive holds the game's files alone (map_to_folder first)", m.display()));
+            }
+            roots
+        }
+        _ => vec![path.clone()],
+    };
+    // The game's tables, which name the fields: opened once.
+    let game = crate::source::lookup(args).open().0;
+    let mut done = Vec::new();
+    for f in &folders {
+        done.extend(wc3_server::text_form::convert(f, text, replace, &mut |_, kind| game.object_metadata(kind))?);
+    }
+    let mut attributes = Value::Null;
+    if text && done.iter().any(|d| d.error.is_none()) {
+        let at = match &manifest {
+            Some(m) => m.parent().unwrap_or(Path::new("")).to_path_buf(),
+            None if path.is_dir() => path.clone(),
+            None => path.parent().unwrap_or(Path::new("")).to_path_buf(),
+        };
+        if wc3_server::text_form::attributes(&at)? {
+            attributes = json!(at.join(".gitattributes"));
+        }
+    }
+    let files: Vec<Value> = done
+        .iter()
+        .map(|d| match &d.error {
+            None => json!({"from": d.from, "to": d.to}),
+            Some(e) => json!({"from": d.from, "to": d.to, "error": e, "both": d.both}),
+        })
+        .collect();
+    Ok(json!({"converted": done.iter().filter(|d| d.error.is_none()).count(), "files": files, "gitattributes": attributes}))
 }
 
 fn check_we(args: &Value) -> Result<Value, String> {

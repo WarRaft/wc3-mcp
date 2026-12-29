@@ -271,3 +271,23 @@ fn from_a_map() {
         .is_err()
     );
 }
+
+/// Kept on disk as its text: named by it or by the binary, written so,
+/// the comments as they were.
+#[test]
+fn a_text_form_is_read_and_written() {
+    let dir = temp("text-form");
+    let game = game(&dir);
+    let file = dir.join("war3map.w3a");
+    let text = "[w3a]\nversion=2\n\n// mine\n[A000] // a wave\n_parent=AHbz\n";
+    std::fs::write(dir.join("war3map.w3a.bni"), text).unwrap();
+    let args = |path: &std::path::Path| json!({"path": path, "game": [game.clone()]});
+    let list = run("obj_list", args(&file)).unwrap();
+    assert!(list.to_string().contains("A000"), "{list}");
+    let mut new = args(&dir.join("war3map.w3a.bni"));
+    new["id"] = json!("A001");
+    new["base"] = json!("AHbz");
+    run("obj_new", new).unwrap();
+    assert!(!file.exists());
+    assert_eq!(std::fs::read_to_string(dir.join("war3map.w3a.bni")).unwrap(), format!("{text}\n[A001]\n_parent=AHbz\n"));
+}
