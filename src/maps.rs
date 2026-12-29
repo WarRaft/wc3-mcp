@@ -68,7 +68,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "map_text",
-            "description": "A map's binary files kept on disk as their text, for version control, and back (the extension's Convert to Text, Convert to Binary): war3map.w3u.bni in place of war3map.w3u, the same map to the build, the World Editor and the obj_* tools, which write whichever there is. Object data (.w3u .w3t .w3b .w3d .w3a .w3h .w3q). The other form goes only when the new one gives the same file back (but each field's `end` id, which the game doesn't read, put to 0); comments of a text are lost in the binary. To text, .gitattributes is written too. `files` in the answer: from, to, and `error` where one stays as it was; `both`: the other form is there already, `replace` makes it anew.",
+            "description": "A map's binary files kept on disk as their text, for version control, and back (the extension's Convert to Text, Convert to Binary): war3map.w3u.bni in place of war3map.w3u, the same map to the build, the World Editor and the obj_* tools, which write whichever there is. Object data (.w3u .w3t .w3b .w3d .w3a .w3h .w3q). The other form goes only when the new one gives the same file back, byte for byte; comments of a text are lost in the binary. To text, .gitattributes is written too. `files` in the answer: from, to, and `error` where one stays as it was; `both`: the other form is there already, `replace` makes it anew.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "A file; a folder (every one in it); a project's folder or wc3.bni (its folder roots)"},
                 "to": {"type": "string", "enum": ["text", "binary"]},

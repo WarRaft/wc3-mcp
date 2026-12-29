@@ -524,6 +524,7 @@ fn set(args: &Value) -> Result<Value, String> {
         });
     }
     let at = |m: &Mod| m.field == field && m.level == level && m.column == column;
+    let end = object.end_of_all();
     let before = object.mods().find(|m| at(m)).map(|m| value_json(&m.value));
     let value = match args.get("value") {
         None | Some(Value::Null) => None,
@@ -542,7 +543,7 @@ fn set(args: &Value) -> Result<Value, String> {
                     level,
                     column,
                     value,
-                    end: Rawcode::NONE,
+                    end,
                 }),
             }
         }
