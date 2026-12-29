@@ -95,7 +95,7 @@ fn join(args: &Value) -> Result<Value, String> {
             (Some(f), _) => {
                 let file = std::path::Path::new(f).join(&name).to_string_lossy().into_owned();
                 match wc3_server::text_form::at(&file).is_some() || std::path::Path::new(&file).is_file() {
-                    true => Some(crate::obj::read(args, &file, None)?),
+                    true => Some(crate::source::read_map(args, &file, None)?),
                     false => None,
                 }
             }

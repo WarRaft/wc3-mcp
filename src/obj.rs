@@ -167,7 +167,7 @@ fn metadata(args: &Value, kind: Kind) -> Metadata {
 fn open(args: &Value) -> Result<File, String> {
     let path = string(args, "path")?;
     let kind = kind(path)?;
-    let bytes = read(args, path, args.get("archive").and_then(Value::as_str))?;
+    let bytes = crate::source::read_map(args, path, args.get("archive").and_then(Value::as_str))?;
     let data = w3abdhqtu_rs::parse(&bytes, kind).map_err(|e| format!("{path}: {e}"))?;
     Ok(File {
         data,
@@ -180,34 +180,15 @@ fn open(args: &Value) -> Result<File, String> {
 fn open_disk(args: &Value) -> Result<(String, ObjectData), String> {
     let path = string(args, "path")?;
     let kind = kind(path)?;
-    let bytes = read(args, path, None)?;
+    let bytes = crate::source::read_map(args, path, None)?;
     let data = w3abdhqtu_rs::parse(&bytes, kind).map_err(|e| format!("{path}: {e}"))?;
     Ok((path.to_string(), data))
 }
 
-/// The file `path`'s bytes: the game's file, or its text form on disk
-/// (`war3map.w3u.bni`, named or there in its place) as it.
-pub fn read(args: &Value, path: &str, archive: Option<&str>) -> Result<Vec<u8>, String> {
-    if archive.is_none()
-        && let Some(text) = wc3_server::text_form::at(path)
-    {
-        let bytes = std::fs::read(&text).map_err(|e| format!("{}: {e}", text.display()))?;
-        return wc3_server::text_form::to_bytes(&text.to_string_lossy(), &bytes, &metadata(args, kind(path)?));
-    }
-    crate::source::read_bytes(path, archive)
-}
-
-/// Written as it's kept: a text form's lines that change, the rest of it
-/// as it was.
+/// Written as it's kept ([`crate::source::write_map`]).
 pub fn save(args: &Value, path: &str, data: &ObjectData) -> Result<(), String> {
     let bytes = data.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-    if let Some(text) = wc3_server::text_form::at(path) {
-        let name = text.to_string_lossy();
-        let old = std::fs::read(&text).map(wc3_server::document::decode).map_err(|e| format!("{name}: {e}"))?;
-        let new = wc3_server::text_form::updated(&name, &old, &bytes, &metadata(args, data.kind))?;
-        return wc3_server::text_form::write_whole(&text, new.as_bytes());
-    }
-    crate::source::write(path, bytes)
+    crate::source::write_map(args, path, false, &bytes)
 }
 
 fn parse_id(text: &str) -> Result<Rawcode, String> {

@@ -62,7 +62,7 @@ fn text(args: &Value) -> Result<Value, String> {
         (None, Some(_)) => "war3map.wai",
         (None, None) => return Err("`path` is missing".into()),
     };
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     let names = crate::source::names(args);
     let ai = wai_rs::parse(&bytes, &names.ai_functions)
         .map_err(|e| format!("{path}: {e} (how many parameters each function takes is the game's UI\\TriggerData.txt and UI\\AIEditorData.txt to say: {})", crate::source::layers_named(args)))?;
@@ -96,7 +96,7 @@ fn script(args: &Value) -> Result<Value, String> {
         (None, Some(_)) => "war3map.wai",
         (None, None) => return Err("`path` is missing".into()),
     };
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     let names = crate::source::names(args);
     let ai = wai_rs::parse(&bytes, &names.ai_functions).map_err(|e| format!("{path}: {e}"))?;
     let text = wai_rs::script::script(&ai, &names.ai_words, &now());
@@ -118,7 +118,7 @@ fn write(args: &Value) -> Result<Value, String> {
         return Err(format!("nothing written:\n{}", lines.join("\n")));
     };
     let bytes = ai.to_bytes().map_err(|e| format!("nothing written: {e}"))?;
-    std::fs::write(path, &bytes).map_err(|e| format!("{path}: {e}"))?;
+    crate::source::write_map(args, path, true, &bytes)?;
     Ok(json!({"written": path, "name": ai.name, "conditions": ai.conditions.len(), "build": ai.build.len(), "groups": ai.groups.len()}))
 }
 

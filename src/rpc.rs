@@ -105,7 +105,7 @@ fn initialize(params: &Value) -> Value {
             listed first). Object collections (.w3o): w3o_info, w3o_split into each kind's file, w3o_join. \
             Projects and maps: project_new (a wc3.bni saying what each section is for; empty, or of a map), map_new (a new map's files of a tileset), \
             map_info (the HM3W header the lobby shows; named and nameless files), map_names (a protected map's names found again, its listfile written), \
-            map_to_folder (a map's files into a folder, the project's root), map_text (object data kept as text, war3map.w3u.bni, for version control, and back), map_check_we (our tools against the original World Editor's save of a map). \
+            map_to_folder (a map's files into a folder, the project's root), map_text (object data, info, regions, cameras, sounds, imports and AI kept as text, war3map.w3u.bni, for version control, and back), map_check_we (our tools against the original World Editor's save of a map). \
             Pictures: mdx_frames (a model's animation recorded as an animated WebP with transparency, drawn by the WC3 extension's viewer in VS Code), image_edit (crop, trim, square, rotate, flip, resize, powers of two; written as BLP, PNG, TGA or JPEG), \
             image_rmbg removes a background with a network on this machine (rmbg_models lists them, rmbg_download gets one and ONNX Runtime), \
             a sticker's outline too; icon_sets and icon_preview for a project's icons (a picture in its icons folder and a .bni beside it make BTN, DISBTN ...). \
@@ -212,7 +212,7 @@ const FLOWS: [(&str, &[&str]); 5] = [
             "project_new {path: the folder the map is in, map: its name there, game: the game's folder}: wc3.bni; the map renamed map.w3x, its copy in .backup/",
             "map_names {path: map.w3x, write: true}: only when map_info says files have no name (a protected map)",
             "map_to_folder {path: map.w3x}: its files into root/, for version control",
-            "map_text {path: root, to: text}: its object data as text there, for diffs and merges",
+            "map_text {path: root, to: text}: its object data, info, regions ... as text there, for diffs and merges",
             "project_info {path}: the game's folders, roots, builds and `problems`",
             "code_check {path}: the code's problems; trg_extract and jass_split take triggers and a big war3map.j apart into files",
             "project_build {path, compare: the copy in .backup/}: the map in build/, what differs from the old script; read its `errors` and `notes`",

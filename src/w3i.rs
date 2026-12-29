@@ -47,7 +47,7 @@ fn text(args: &Value) -> Result<Value, String> {
         (None, Some(_)) => "war3map.w3i",
         (None, None) => return Err("`path` is missing".into()),
     };
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     let info = w3i_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
     Ok(Value::String(w3i_rs::text::to_text(&info)))
 }
@@ -65,7 +65,7 @@ fn write(args: &Value) -> Result<Value, String> {
         return Err(format!("nothing written:\n{}", lines.join("\n")));
     };
     let bytes = info.to_bytes().map_err(|e| format!("nothing written: {e}"))?;
-    crate::source::write(path, &bytes)?;
+    crate::source::write_map(args, path, false, &bytes)?;
     Ok(json!({
         "written": path,
         "version": info.version,

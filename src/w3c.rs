@@ -117,7 +117,7 @@ fn layout(args: &Value, path: &str, archive: Option<&str>) -> (Option<Layout>, S
 
 /// Reads the file with its layout; and where the layout came from.
 fn read(args: &Value, path: &str, archive: Option<&str>) -> Result<(Cameras, String), String> {
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     let (layout, from, _) = layout(args, path, archive);
     let layout = layout.unwrap_or_default();
     let file = w3c_rs::parse(&bytes, layout).map_err(|e| {
@@ -244,7 +244,7 @@ fn change(
         .get("path")
         .and_then(Value::as_str)
         .ok_or("`path` is missing")?;
-    let new = create && !std::path::Path::new(path).exists();
+    let new = create && !crate::source::is_there(path);
     let (mut file, from) = if new {
         let (layout, from, w3i) = layout(args, path, None);
         let mut file = Cameras::new(layout.unwrap_or_default());
@@ -258,7 +258,7 @@ fn change(
     };
     let mut out = change(&mut file, args)?;
     let bytes = file.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-    crate::source::write_made(path, new, bytes)?;
+    crate::source::write_map(args, path, new, &bytes)?;
     out["layout"] = json!(file.layout.describe());
     out["layout_from"] = json!(from);
     out["count"] = json!(file.cameras.len());

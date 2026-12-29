@@ -58,3 +58,18 @@ fn new_set_list_delete() {
     let added = run("w3r_new", json!({"path": path, "values": rect})).unwrap();
     assert_eq!(added["added"]["name"], "Region 002");
 }
+
+/// Kept on disk as its text: read and written so, its comments stay.
+#[test]
+fn a_text_form_is_read_and_written() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-w3r-text-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, kept) = (dir.join("war3map.w3r"), dir.join("war3map.w3r.bni"));
+    let text = "[w3r]\nversion=5\n\n// the gate\n[Gate]\nindex=0\nleft=-64 // west\n";
+    std::fs::write(&kept, text).unwrap();
+    call("w3r_set", &json!({"path": file, "region": "Gate", "values": {"left": -128}})).unwrap().unwrap();
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), text.replace("-64", "-128"));
+    call("w3r_new", &json!({"path": file, "values": {"name": "Mid", "left": 0, "bottom": 0, "right": 64, "top": 64}})).unwrap().unwrap();
+    assert!(!file.exists() && std::fs::read_to_string(&kept).unwrap().starts_with(&text.replace("-64", "-128")));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

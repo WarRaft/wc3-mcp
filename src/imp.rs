@@ -54,7 +54,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
 
 fn open(args: &Value) -> Result<imp_rs::Imports, String> {
     let (path, archive) = file(args, "war3map.imp")?;
-    imp_rs::parse(&crate::source::read_bytes(path, archive)?).map_err(|e| format!("{path}: {e}"))
+    imp_rs::parse(&crate::source::read_map(args, path, archive)?).map_err(|e| format!("{path}: {e}"))
 }
 
 fn write(args: &Value) -> Result<Value, String> {
@@ -63,7 +63,7 @@ fn write(args: &Value) -> Result<Value, String> {
     let Some(list) = parsed.list else {
         return Err(text_errors(parsed.errors.iter().map(|e| (e.line, e.message.as_str()))));
     };
-    crate::source::write(path, list.to_bytes().map_err(|e| format!("nothing written: {e}"))?)?;
+    crate::source::write_map(args, path, false, &list.to_bytes().map_err(|e| format!("nothing written: {e}"))?)?;
     Ok(json!({"written": path, "files": list.files.len()}))
 }
 

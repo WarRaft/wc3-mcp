@@ -82,7 +82,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
 /// `args.archive`.
 fn open(args: &Value) -> Result<Regions, String> {
     let (path, archive) = crate::source::file(args, "war3map.w3r")?;
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     w3r_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))
 }
 
@@ -226,16 +226,16 @@ fn change(
         .get("path")
         .and_then(Value::as_str)
         .ok_or("`path` is missing")?;
-    let new = create && !std::path::Path::new(path).exists();
+    let new = create && !crate::source::is_there(path);
     let mut file = if new {
         Regions::new()
     } else {
-        let bytes = crate::source::read_bytes(path, None)?;
+        let bytes = crate::source::read_map(args, path, None)?;
         w3r_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))?
     };
     let mut out = change(&mut file, args)?;
     let bytes = file.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-    crate::source::write_made(path, new, bytes)?;
+    crate::source::write_map(args, path, new, &bytes)?;
     out["count"] = json!(file.regions.len());
     Ok(out)
 }

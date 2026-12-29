@@ -26,6 +26,36 @@ pub fn read_bytes(path: &str, archive: Option<&str>) -> Result<Vec<u8>, String> 
     })
 }
 
+/// [`read_bytes`] of a map's file that may be kept on disk as its text
+/// (`war3map.w3u.bni`, named or there in the binary's place): as the
+/// game's file.
+pub fn read_map(args: &serde_json::Value, path: &str, archive: Option<&str>) -> Result<Vec<u8>, String> {
+    match archive.is_none() && wc3_server::text_form::at(path).is_some() {
+        true => wc3_server::text_form::read(Path::new(path), &lookup(args).open().0).ok_or(format!("{path}: no such file"))?,
+        false => read_bytes(path, archive),
+    }
+}
+
+/// Is `path` on disk, as itself or as its text?
+pub fn is_there(path: &str) -> bool {
+    Path::new(path).exists() || wc3_server::text_form::at(path).is_some_and(|t| t.is_file())
+}
+
+/// Writes a map's file as it's kept: a text form's lines that change, the
+/// rest of it as it was; else [`write_made`].
+pub fn write_map(args: &serde_json::Value, path: &str, new: bool, bytes: &[u8]) -> Result<(), String> {
+    let Some(text) = wc3_server::text_form::at(path).filter(|t| t.is_file()) else {
+        if wc3_server::text_form::binary_of(path).is_some() {
+            return Err(format!("{path}: not a file on disk (made as the game's file, map_text puts it into text)"));
+        }
+        return write_made(path, new, bytes);
+    };
+    let name = text.to_string_lossy();
+    let old = std::fs::read(&text).map(wc3_server::document::decode).map_err(|e| format!("{name}: {e}"))?;
+    let now = wc3_server::text_form::updated(&name, &old, bytes, &lookup(args).open().0)?;
+    wc3_server::text_form::write_whole(&text, now.as_bytes())
+}
+
 /// Writes `data` to the file `path` on disk, which must exist.
 pub fn write(path: &str, data: impl AsRef<[u8]>) -> Result<(), String> {
     if !Path::new(path).is_file() {
@@ -197,7 +227,11 @@ pub fn sibling(path: &str, archive: Option<&str>, name: &str) -> Option<Vec<u8>>
         },
         None => Path::new(path).with_file_name(name).to_string_lossy().into_owned(),
     };
-    read_bytes(&beside, archive).ok()
+    // (`war3map.w3i` kept as its text too: that needs nothing of the game's.)
+    match archive {
+        None => wc3_server::text_form::read(Path::new(&beside), &Default::default())?.ok(),
+        _ => read_bytes(&beside, archive).ok(),
+    }
 }
 
 /// The errors of a text form, as one message.
