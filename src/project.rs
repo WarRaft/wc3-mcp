@@ -17,14 +17,14 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "project_info",
-            "description": "A project's settings (wc3.bni, the nearest one in the folder of `path` or above): its game folders and map roots (each: does it exist, a folder or a map), code sources and exclusions, builds, the language sections ([jass] [vjass] [zinc] [cjass] [lua] [as]: which are on, strict JASS and its files, cJass's features, the dialect a .j file is read in), lint settings, the external tools, the problems of the settings, the manifest's text, that of wc3.local.bni beside it when there's one (one person's own settings, out of the repository: a section it has replaces the manifest's whole); and the editor's files the layers give (UI\\TriggerData.txt ...: from where, and the patches beside them, X.patch.txt changing X by meaning). Change the settings with project_write.",
+            "description": "A project's settings (wc3.bni, the nearest one in the folder of `path` or above): its game folders and map roots (each: does it exist, a folder or a map), code sources and exclusions, builds, tests (how Test Map runs the game), the language sections ([jass] [vjass] [zinc] [cjass] [lua] [as]: which are on, strict JASS and its files, cJass's features, the dialect a .j file is read in), lint settings, the external tools, the problems of the settings, the manifest's text, that of wc3.local.bni beside it when there's one (one person's own settings, out of the repository: a section it has replaces the manifest's whole); and the editor's files the layers give (UI\\TriggerData.txt ...: from where, and the patches beside them, X.patch.txt changing X by meaning). Change the settings with project_write.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "A project's wc3.bni, or any file or folder in it (a map, a trigger folder)"},
             }, "required": ["path"]},
         },
         {
             "name": "project_write",
-            "description": "Writes a project's wc3.bni from its whole text (made if missing), after reading it as the editor does: every error, with its line, and nothing written; warnings come back with what was written. Sections: [project] game= (game folders, lowest first), [map] root= (folders or maps whose top is the map's, lowest first; patches to the editor's files go in a folder root: UI\\TriggerData.patch.txt), [code] sources=, exclude= (masks), [build] name=, the language sections [jass] enable=, strict=, file= (the strict program's files, in order), vm= (1: the map's JASS run by wc3-run's VM, its war3map.jvm built), string_limit=, concat_limit=, [vjass] [zinc] [cjass] [lua] [as] enable= (1/0; vJASS and Zinc on by default, cJass off; cJass's features by name: [cjass] macros=0 ...; a file's header sets the same keys: // @vjass.enable=0), [lint] <rule>=off|warning|error, [external] NAME=\"program\",\"arg\" (the tools JassHelper's //! external NAME runs on the map built: \"wine\",\"tools/ObjectMerger.exe\" for a Windows one). Paths are against the project's folder.",
+            "description": "Writes a project's wc3.bni from its whole text (made if missing), after reading it as the editor does: every error, with its line, and nothing written; warnings come back with what was written. Sections: [project] game= (game folders, lowest first), [map] root= (folders or maps whose top is the map's, lowest first; patches to the editor's files go in a folder root: UI\\TriggerData.patch.txt), [code] sources=, exclude= (masks), [build] name= and [test] name= (several of each, one of each without a name: the default; [test] build=, window=1/0, window_size=800,600, window_pos=10,20 ...: how test_map runs the game), the language sections [jass] enable=, strict=, file= (the strict program's files, in order), vm= (1: the map's JASS run by wc3-run's VM, its war3map.jvm built), string_limit=, concat_limit=, [vjass] [zinc] [cjass] [lua] [as] enable= (1/0; vJASS and Zinc on by default, cJass off; cJass's features by name: [cjass] macros=0 ...; a file's header sets the same keys: // @vjass.enable=0), [lint] <rule>=off|warning|error, [external] NAME=\"program\",\"arg\" (the tools JassHelper's //! external NAME runs on the map built: \"wine\",\"tools/ObjectMerger.exe\" for a Windows one). Paths are against the project's folder.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The wc3.bni, or the project's folder; or its wc3.local.bni (one person's own settings, out of the repository, such as [project] game=: each section in it replaces wc3.bni's whole)"},
                 "text": {"type": "string", "description": "The whole text"},
@@ -41,10 +41,11 @@ pub fn tools() -> Value {
         },
         {
             "name": "test_map",
-            "description": "World Editor's Test Map for a project: its map built (`name`, else [test] build=, else the default build), copied into the game's folder as Maps\\Test\\WorldEditTestMap.w3x and the game started with it (not waited for): Warcraft III 1.26a (its Game.dll's version checked) by wc3-run, the original Game.dll in a native host, on every system; another version only on Windows, by itself; Reforged runs itself; [test] command= any other way. It runs the game on the user's computer: use it only when the user asks to test or run the map. Gives what was done, or what's wrong (a build's errors: nothing is run; a game that ends failing within 3 s: what it said). The game's output goes to wc3-test-map.log in the system's temporary folder.",
+            "description": "World Editor's Test Map for a project: by its [test] `name`, else the default one (a project may have several: another build, window, game, players), its map built (`build`, else the test's build=, else the default build), copied into the game's folder as Maps\\Test\\WorldEditTestMap.w3x and the game started with it (not waited for): Warcraft III 1.26a (its Game.dll's version checked) by wc3-run, the original Game.dll in a native host, on every system; another version only on Windows, by itself; Reforged runs itself; [test] command= any other way. It runs the game on the user's computer: use it only when the user asks to test or run the map. Gives what was done, or what's wrong (a build's errors: nothing is run; a game that ends failing within 3 s: what it said). The game's output goes to wc3-test-map.log in the system's temporary folder.",
             "inputSchema": {"type": "object", "properties": {
                 "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it"},
-                "name": {"type": "string", "description": "The [build] to run; [test] build= or the default when left out"},
+                "name": {"type": "string", "description": "The [test]'s name; the default one (without a name, else the first) when left out"},
+                "build": {"type": "string", "description": "The [build] to run instead of the test's"},
             }, "required": ["path"]},
         },
     ])
@@ -61,7 +62,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<Value, String>> {
             if let Err(e) = crate::warraft::fetch(&path) {
                 return Some(Err(format!("the map's assets: {e}")));
             }
-            wc3_server::test_map::run(&path, args.get("name").and_then(Value::as_str)).map(|done| json!({"done": done})).map_err(|e| e.join("\n"))
+            wc3_server::test_map::run(&path, args.get("name").and_then(Value::as_str), args.get("build").and_then(Value::as_str)).map(|done| json!({"done": done})).map_err(|e| e.join("\n"))
         }
         _ => return None,
     })
@@ -144,6 +145,7 @@ fn info(args: &Value) -> Result<Value, String> {
         "sources": project.sources.iter().map(|g| g.text.clone()).collect::<Vec<_>>(),
         "exclude": project.exclude.iter().map(|g| g.text.clone()).collect::<Vec<_>>(),
         "builds": project.builds.iter().map(|b| serde_json::json!({"name": b.name, "out": b.out(&project), "script": b.script.extension(), "uglify": b.uglify, "inline": b.inline, "dead_code": b.dead_code, "string_hash": b.string_hash, "keep": b.keep})).collect::<Vec<_>>(),
+        "tests": project.tests.iter().map(|t| json!({"name": t.name, "build": t.build, "window": t.window, "window_size": t.window_size, "window_pos": t.window_pos, "ujapi": t.ujapi, "map": t.map})).collect::<Vec<_>>(),
         "languages": languages,
         "lint": lint,
         "externals": project.externals.iter().map(|(t, argv)| json!({"name": t, "command": argv})).collect::<Vec<_>>(),

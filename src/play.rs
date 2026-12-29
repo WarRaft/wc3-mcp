@@ -25,7 +25,8 @@ pub fn tools() -> Value {
         "description": "Plays a map by a scenario with no one at it and shows what's seen: the project's map built (as test_map does), or a map as it is (`map`), run by wc3-run (1.26a) out of sight (no window, no sound, the user's mouse and focus left alone), the clicks and keys of `steps` made in it, a picture for each `shot`, the state the map's script leaves (`state`: a file). It ends when the steps are done. Needs no VS Code. Loading takes 5 to 60 s, then as long as the steps say. Problems the game's log has are given (`log`: all of it).",
         "inputSchema": {"type": "object", "properties": {
             "path": {"type": "string", "description": "The project's wc3.bni, or any file or folder in it: its map built and played"},
-            "name": {"type": "string", "description": "The [build] (as test_map's)"},
+            "name": {"type": "string", "description": "The [test] (as test_map's): its build, window_size, players"},
+            "build": {"type": "string", "description": "The [build] instead of the test's"},
             "map": {"type": "string", "description": "Instead of building: this map (.w3x, .w3m) as it is; the game's folder is its project's, or `game`"},
             "game": {"type": "string", "description": "The game's folder (1.26a), for a `map` of no project"},
             "steps": {"description": STEPS, "anyOf": [{"type": "string"}, {"type": "array", "items": {"type": "string"}}]},
@@ -217,7 +218,7 @@ fn play(args: &Value) -> Result<Value, String> {
     };
     let steps = steps(&text)?;
     let get = |k: &str| args.get(k).and_then(Value::as_str).filter(|s| !s.is_empty());
-    let (done, mut launch) = started(get("path"), get("name"), get("map"), get("game"))?;
+    let (done, mut launch) = started(get("path"), get("name"), get("build"), get("map"), get("game"))?;
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let dir = std::env::temp_dir().join(format!("wc3-play-{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let into = match get("into") {
@@ -290,20 +291,21 @@ fn play(args: &Value) -> Result<Value, String> {
 
 /// What's played, and what starts it: the project's map built as Test Map
 /// does, or the map `map` as it is.
-fn started(path: Option<&str>, name: Option<&str>, map: Option<&str>, game: Option<&str>) -> Result<(String, wc3_server::test_map::Launch), String> {
+fn started(path: Option<&str>, name: Option<&str>, build: Option<&str>, map: Option<&str>, game: Option<&str>) -> Result<(String, wc3_server::test_map::Launch), String> {
     use wc3_server::test_map;
     let Some(map) = map else {
         let path = PathBuf::from(path.ok_or("give what to play: `path` (a project) or `map`")?);
         let (project, _, _) = crate::source::load_project(&std::path::absolute(&path).unwrap_or(path.clone())).ok_or(format!("{}: no {} in it or above it", path.display(), wc3_server::project::MANIFEST))?;
+        let project = project.with_test(name)?;
         ours(&project, &test_map::game_folder(&project))?;
         crate::warraft::fetch(&path).map_err(|e| format!("the map's assets: {e}"))?;
-        return test_map::prepare(&path, name).map_err(|e| e.join("\n"));
+        return test_map::prepare(&path, name, build).map_err(|e| e.join("\n"));
     };
     let map = std::path::absolute(map).map_err(|e| format!("{map}: {e}"))?;
     if !map.is_file() {
         return Err(format!("{}: no such map", map.display()));
     }
-    let project = crate::source::load_project(&map).map(|(p, _, _)| p).unwrap_or_default();
+    let project = crate::source::load_project(&map).map(|(p, _, _)| p).unwrap_or_default().with_test(name)?;
     let folder = game.map(PathBuf::from).or_else(|| test_map::game_folder(&project));
     ours(&project, &folder)?;
     let folder = folder.ok_or("no game's folder: give `game` (Warcraft III 1.26a)")?;
