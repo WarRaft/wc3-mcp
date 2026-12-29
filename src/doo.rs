@@ -84,14 +84,14 @@ enum Placed {
 /// `war3map.w3i` beside it says (else the one it reads in).
 fn open(args: &Value) -> Result<Placed, String> {
     let (path, archive) = file(args, "war3map.doo")?;
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     let layout = crate::source::sibling(path, archive, "war3map.w3i").as_deref().and_then(Layout::from_w3i);
     read(path, &bytes, layout)
 }
 
 fn read(path: &str, bytes: &[u8], layout: Option<Layout>) -> Result<Placed, String> {
     let err = |e: doo_rs::BinError| format!("{path}: {e}");
-    Ok(match (FileKind::of(path), layout) {
+    Ok(match (FileKind::of(wc3_server::text_form::binary_of(path).unwrap_or(path)), layout) {
         (FileKind::Doodads, Some(l)) => Placed::Doodads(doo_rs::parse_doodads(bytes, l).map_err(err)?),
         (FileKind::Doodads, None) => Placed::Doodads(doo_rs::parse_doodads_any(bytes).map_err(err)?),
         (FileKind::Units, Some(l)) => Placed::Units(doo_rs::parse_units(bytes, l).map_err(err)?),
@@ -257,7 +257,7 @@ fn sections(f: &Placed, text: &str) -> Result<Placed, String> {
 
 fn change(name: &str, args: &Value) -> Result<Value, String> {
     let path = arg_str(args, "path")?;
-    let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let bytes = crate::source::read_map(args, path, None)?;
     let layout = crate::source::sibling(path, None, "war3map.w3i").as_deref().and_then(Layout::from_w3i);
     let mut f = read(path, &bytes, layout)?;
     let added = match name {
@@ -313,7 +313,7 @@ fn change(name: &str, args: &Value) -> Result<Value, String> {
         Placed::Units(u) => u.to_bytes(),
     }
     .map_err(|e| format!("nothing written: {e}"))?;
-    crate::source::write(path, out)?;
+    crate::source::write_map(args, path, false, &out)?;
     let mut out = json!({"written": path});
     out[what] = json!(len);
     Ok(out)

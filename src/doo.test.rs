@@ -67,3 +67,20 @@ fn list_names_and_models_with_the_games_files() {
     let bare = run("doo_list", json!({"path": path})).unwrap();
     assert!(bare["things"][0].get("model").is_none());
 }
+
+/// Kept on disk as its text: read and written so, its comments stay.
+#[test]
+fn a_text_form_is_read_and_written() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-doo-text-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, kept) = (dir.join("war3mapUnits.doo"), dir.join("war3mapUnits.doo.bni"));
+    let text = "[units]\nversion=8\nsubversion=11\n\n// first\n[unit]\nid=hfoo\nx=1\ny=2\nnumber=1\n\n// second\n[unit]\nid=hfoo\nx=3\ny=4\nnumber=2\n";
+    std::fs::write(&kept, text).unwrap();
+    let list = call("doo_list", &json!({"path": file})).unwrap().unwrap();
+    assert!(list.to_string().contains("\"units\""), "{list}");
+    call("doo_delete", &json!({"path": file, "index": [0]})).unwrap().unwrap();
+    call("doo_new", &json!({"path": kept, "text": "[unit]\nid=hkni\nx=5\ny=6\nnumber=3\n"})).unwrap().unwrap();
+    let now = std::fs::read_to_string(&kept).unwrap();
+    assert!(!file.exists() && !now.contains("// first") && now.contains("// second\n[unit]\nid=hfoo\nx=3\ny=4\nnumber=2\n") && now.contains("id=hkni"), "{now}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
