@@ -3,8 +3,7 @@
 //! extension's "Publish asset" does (`wc3_server::asset_upload::plan`:
 //! the files, models' portraits and every file a model names, what's
 //! named first; the site says which are the game's and which it has
-//! already), then taken apart by the site (`POST /api/bundles/pack`: a
-//! `<bundle>` a model). The post is made after by the site's
+//! already), then taken apart by the site (`POST /api/elements`). The post is made after by the site's
 //! own MCP (`create_post`, its `<files>` these ids): this one only reads
 //! the disk, which the site's can't.
 //!
@@ -47,9 +46,9 @@ pub fn tools() -> Value {
     json!([
         {
             "name": "warraft_upload",
-            "description": "Uploads models and textures on disk (or folders of them) to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with its portrait beside it (X_Portrait) and every file they name (found through their project's layers, in no project `game`'s, else beside them); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). The site then takes the models apart: `elements` (each model with its portrait, icon BTN…, textures), `missing` (textures found nowhere, `maybe` the user's own uploaded before under that name: ask the user, then call again with `fill`), `unused`. Nothing is posted: the post is then made with the site's own MCP (warraft-me create_post: title, and `post` as its text, with words about it after, <author>, a retexture's <replaces>post</replaces>). Several models in one post are variants of one thing: for models with nothing in common call this once a model and post each. Once posted, warraft_previews with the post draws its models' previews. The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
+            "description": "Uploads models and textures on disk (or folders of them) to WarRaft's asset store (warraft.org) as the user, as VS Code's \"Publish asset\": a texture alone, a model with its portrait beside it (X_Portrait) and every file they name (found through their project's layers, in no project `game`'s, else beside them); the site knows each by its pixels, keeps the same once, and knows the game's own (`game`: kept, never given out, not for a post). The site then takes the models apart: `elements` (each model with its portrait, icon BTN…, textures), `missing` (textures found nowhere, `maybe` the user's own uploaded before under that name: ask the user, then call again with `fill`), `unused`, `settings` (the post's settings.bni, uploaded with it: made when `icons` are picked). Nothing is posted: the post is then made with the site's own MCP (warraft-me create_post: title, and `post` as its text, with words about it after, <author>, a retexture's <replaces>post</replaces>). Several models in one post are variants of one thing: for models with nothing in common call this once a model and post each. Once posted, warraft_previews with the post draws its models' previews. The first time, the user is asked in their browser to allow it (the site's OAuth); the token is kept.",
             "inputSchema": {"type": "object", "properties": {
-                "paths": {"type": "array", "items": {"type": "string"}, "description": "Models (.mdx .mdl), textures (.blp .tga .dds) and folders of them on disk"},
+                "paths": {"type": "array", "items": {"type": "string"}, "description": "Models (.mdx .mdl), textures (.blp .tga .dds) and folders of them on disk; a settings.bni among them says what file names don't (a section a thing: `[Name]`, model=, portrait=, icon=, <texture>=<the one instead>; files by their names)"},
                 "fill": {"type": "object", "additionalProperties": {"type": "string"}, "description": "What's missing chosen: a missing's name → a texture's key (its `maybe`)"},
                 "icons": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Icons chosen, when BTN… names don't say: an element's model key → an uploaded texture's `asset`"},
                 "game": {"type": "string", "description": "The game's folder, for models in no project (no wc3.bni above it)"},
@@ -227,7 +226,7 @@ fn upload(args: &Value) -> Result<Value, String> {
             };
             done.push(f);
         }
-        let pack = if items.iter().any(is_model) { apart(&site, &token, &done, args)? } else { json!({}) };
+        let pack = if items.iter().any(is_model) { apart(&site, &token, &done, plan["settings"].as_str(), args)? } else { json!({}) };
         // The post's: what's asked for, models first, then what it needs.
         let mut order: Vec<usize> = (0..items.len()).collect();
         order.sort_by_key(|n| (items[*n]["asked"] != true, !is_model(&items[*n])));
@@ -237,16 +236,26 @@ fn upload(args: &Value) -> Result<Value, String> {
                 ids.push(id);
             }
         }
-        // The site's limit; a model's others are known by its bundle.
-        ids.truncate(300);
-        let bundles: Vec<&str> = pack["elements"].as_array().into_iter().flatten().filter_map(|e| e["text"].as_str()).collect();
-        let kind = if bundles.is_empty() { "texture" } else { "model" };
-        let post = [format!("<{kind}></{kind}>"), format!("<files>{}</files>", ids.join(" "))].into_iter().chain(bundles.iter().map(|b| b.to_string())).collect::<Vec<_>>().join("\n");
+        // The site's limit; a model's others are known by what it wears.
+        ids.truncate(299);
+        // What names don't say: a file of the post.
+        let said = match pack["settings"].as_str() {
+            Some(text) => {
+                let file = tmp.join("settings.bni");
+                std::fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))?;
+                Some(send(&site, &token, &json!({ "file": file, "name": "settings.bni" }), &Default::default()).map_err(|_| "the site refused the token".to_string())??)
+            }
+            None => None,
+        };
+        ids.extend(said.as_ref().and_then(|f| f["id"].as_str()));
+        let kind = if pack["elements"].as_array().into_iter().flatten().any(|e| e["model"].is_string()) { "model" } else { "texture" };
+        let post = format!("<{kind}></{kind}>\n<files>{}</files>", ids.join(" "));
         Ok(json!({
             "files": done,
             "elements": pack["elements"].as_array().into_iter().flatten().map(|e| json!({ "name": e["name"], "model": e["model"], "portrait": e["portrait"], "icon": e["icon"], "textures": e["textures"].as_array().into_iter().flatten().map(|t| json!({ "name": t["name"], "key": t["key"], "game": t["game"] })).collect::<Vec<_>>() })).collect::<Vec<_>>(),
             "missing": pack["missing"],
             "unused": pack["unused"],
+            "settings": pack["settings"],
             "left": plan["left"],
             "post": post,
         }))
@@ -491,13 +500,14 @@ fn is_model(item: &Value) -> bool {
     item["name"].as_str().is_some_and(|n| [".mdx", ".mdl"].iter().any(|e| n.to_ascii_lowercase().ends_with(e)))
 }
 
-/// The files uploaded taken apart by the site (`POST /api/bundles/pack`).
-fn apart(site: &str, token: &str, files: &[Value], args: &Value) -> Result<Value, String> {
+/// The files uploaded taken apart by the site (`POST /api/elements`).
+fn apart(site: &str, token: &str, files: &[Value], settings: Option<&str>, args: &Value) -> Result<Value, String> {
     let mut ids: Vec<&str> = files.iter().filter_map(|f| f["id"].as_str()).collect();
     ids.sort_unstable();
     ids.dedup();
     let said = |k: &str| args.get(k).filter(|v| v.is_object()).cloned().unwrap_or_else(|| json!({}));
-    match ureq::post(&format!("{site}/api/bundles/pack")).set("Authorization", &format!("Bearer {token}")).send_json(json!({ "files": ids, "fill": said("fill"), "icons": said("icons") })) {
+    let settings = settings.map(|f| std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))).transpose()?;
+    match ureq::post(&format!("{site}/api/elements")).set("Authorization", &format!("Bearer {token}")).send_json(json!({ "files": ids, "fill": said("fill"), "icons": said("icons"), "settings": settings.unwrap_or_default() })) {
         Ok(r) => r.into_json().map_err(|e| format!("the site's answer: {e}")),
         Err(ureq::Error::Status(code, r)) => Err(format!("taking the files apart: {code} {}", r.into_json::<Value>().unwrap_or_default()["error"].as_str().unwrap_or("refused"))),
         Err(e) => Err(format!("taking the files apart: {e}")),
@@ -516,7 +526,10 @@ fn send(site: &str, token: &str, item: &Value, named: &serde_json::Map<String, V
         Ok(b) => b,
         Err(e) => return Ok(Err(format!("{}: {e}", file.display()))),
     };
-    let mut r = ureq::post(&format!("{site}/api/files")).set("Authorization", &format!("Bearer {token}")).set("X-As", "asset").set("X-Name", &percent(name));
+    let mut r = ureq::post(&format!("{site}/api/files")).set("Authorization", &format!("Bearer {token}")).set("X-Name", &percent(name));
+    if name != "settings.bni" {
+        r = r.set("X-As", "asset");
+    }
     if !named.is_empty() {
         r = r.set("X-Asset-Files", &percent(&Value::Object(named.clone()).to_string()));
     }

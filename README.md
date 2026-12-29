@@ -570,9 +570,11 @@ uploaded to warraft.org's asset store as the user (`POST /api/files`, `X-As: ass
 Code extension's "Publish asset": `wc3_server::asset_upload::plan` gives
 the files, models' portraits beside them and every file they name (what's
 named uploaded first, `X-Asset-Files` naming them). The site takes them
-apart (`POST /api/bundles/pack`, website-rs README "Bundles"; `fill`,
-`icons`: the person's choices). Gives the files, the elements, what's
-missing and `post`, the post's text with its `<files>` and `<bundle>`s;
+apart (`POST /api/elements`, website-rs README "Elements"; `fill`,
+`icons`: the person's choices, a `settings.bni` among the files too,
+which says what names don't: made and uploaded when an icon is picked).
+Gives the files, the elements, what's missing and `post`, the post's
+text with its `<files>`;
 the post is made by the
 site's own MCP (`create_post`: this one reads the disk, the site's
 can't). Signing in: the site's OAuth (website-rs README "Assistants"),
