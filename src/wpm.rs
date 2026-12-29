@@ -94,18 +94,7 @@ fn open(args: &Value) -> Result<(Pathing, Option<(f32, f32)>), String> {
     };
     let bytes = crate::source::read_bytes(path, archive)?;
     let map = wpm_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
-    let w3e = match archive {
-        Some(_) => match path.rfind(['\\', '/']) {
-            Some(i) => format!("{}war3map.w3e", &path[..=i]),
-            None => "war3map.w3e".to_string(),
-        },
-        None => std::path::Path::new(path)
-            .with_file_name("war3map.w3e")
-            .to_string_lossy()
-            .into_owned(),
-    };
-    let origin = crate::source::read_bytes(&w3e, archive)
-        .ok()
+    let origin = crate::source::sibling(path, archive, "war3map.w3e")
         .and_then(|b| w3e_rs::parse(&b).ok())
         .map(|t| (t.offset_x, t.offset_y));
     Ok((map, origin))

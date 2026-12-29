@@ -50,10 +50,7 @@ pub fn write_map(args: &serde_json::Value, path: &str, new: bool, bytes: &[u8]) 
         }
         return write_made(path, new, bytes);
     };
-    let name = text.to_string_lossy();
-    let old = std::fs::read(&text).map(wc3_server::document::decode).map_err(|e| format!("{name}: {e}"))?;
-    let now = wc3_server::text_form::updated(&name, &old, bytes, &lookup(args).open().0)?;
-    wc3_server::text_form::write_whole(&text, now.as_bytes())
+    wc3_server::text_form::save(&text, bytes, &lookup(args).open().0)
 }
 
 /// Writes `data` to the file `path` on disk, which must exist.

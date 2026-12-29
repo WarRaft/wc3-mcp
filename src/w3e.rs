@@ -177,7 +177,7 @@ fn open(args: &Value) -> Result<Terrain, String> {
         (None, Some(_)) => "war3map.w3e",
         (None, None) => return Err("`path` is missing".into()),
     };
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     w3e_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))
 }
 
@@ -224,7 +224,7 @@ fn brush(args: &Value) -> Result<Value, String> {
         },
         mask: mask_rows(args)?,
     };
-    let mut t = w3e_rs::parse(&crate::source::read_bytes(path, None)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut t = w3e_rs::parse(&crate::source::read_map(args, path, None)?).map_err(|e| format!("{path}: {e}"))?;
     let (cx, cy) = ((x - t.offset_x) / w3e_rs::CELL, (y - t.offset_y) / w3e_rs::CELL);
     if cx < 0.0 || cy < 0.0 || cx > t.width as f32 - 1.0 || cy > t.height as f32 - 1.0 {
         return Err(format!("({x}, {y}) is off the terrain"));
@@ -234,14 +234,14 @@ fn brush(args: &Value) -> Result<Value, String> {
     for i in 0..steps {
         edits.apply(&mut t, cx, cy, &brush, i == 0)?;
     }
-    crate::source::write(path, t.to_bytes().map_err(|e| format!("nothing written: {e}"))?)?;
+    crate::source::write_map(args, path, false, &t.to_bytes().map_err(|e| format!("nothing written: {e}"))?)?;
     Ok(json!({"written": path, "point": [cx, cy], "steps": steps, "ground": t.ground.iter().map(|g| g.to_string()).collect::<Vec<_>>()}))
 }
 
 fn tiles(args: &Value) -> Result<Value, String> {
     let path = crate::source::arg_str(args, "path")?;
     let ids: Vec<String> = args.get("tiles").and_then(Value::as_array).ok_or("`tiles` is missing")?.iter().filter_map(|v| v.as_str().map(str::to_string)).collect();
-    let mut t = w3e_rs::parse(&crate::source::read_bytes(path, None)?).map_err(|e| format!("{path}: {e}"))?;
+    let mut t = w3e_rs::parse(&crate::source::read_map(args, path, None)?).map_err(|e| format!("{path}: {e}"))?;
     let to: Vec<u8> = match args.get("to").and_then(Value::as_array) {
         Some(l) => l.iter().map(|v| v.as_u64().unwrap_or(0) as u8).collect(),
         None => t.ground.iter().map(|g| ids.iter().position(|i| *i == g.to_string()).unwrap_or(0) as u8).collect(),
@@ -254,7 +254,7 @@ fn tiles(args: &Value) -> Result<Value, String> {
     let (game, _) = lookup.open();
     let tileset = wc3_editor::tileset::Tileset::load(&game, letter as char);
     wc3_editor::tiles::set(&mut t, &tileset, &ids, &to, letter)?;
-    crate::source::write(path, t.to_bytes().map_err(|e| format!("nothing written: {e}"))?)?;
+    crate::source::write_map(args, path, false, &t.to_bytes().map_err(|e| format!("nothing written: {e}"))?)?;
     Ok(json!({"written": path, "ground": t.ground.iter().map(|g| g.to_string()).collect::<Vec<_>>(), "cliffs": t.cliffs.iter().map(|c| c.to_string()).collect::<Vec<_>>(), "tileset": (t.tileset as char).to_string()}))
 }
 
@@ -543,7 +543,7 @@ fn set(args: &Value) -> Result<Value, String> {
         .get("values")
         .and_then(Value::as_object)
         .ok_or("`values` is an object")?;
-    let bytes = crate::source::read_bytes(path, None)?;
+    let bytes = crate::source::read_map(args, path, None)?;
     let mut t = w3e_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
     let (x0, y0, w, h) = region(&t, args)?;
     let texture = check(&t, values)?;
@@ -559,7 +559,7 @@ fn set(args: &Value) -> Result<Value, String> {
     }
     if changed > 0 {
         let out = t.to_bytes().map_err(|e| format!("{path}: {e}"))?;
-        crate::source::write(path, out)?;
+        crate::source::write_map(args, path, false, &out)?;
     }
     Ok(json!({"points": w as u64 * h as u64, "changed": changed}))
 }

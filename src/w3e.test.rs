@@ -261,3 +261,23 @@ fn a_projects_map_resized() {
     assert!(back.point(0, 5).unwrap().edge() && !back.point(1, 5).unwrap().edge());
     assert!(run("map_resize", json!({"project": dir, "left": -20})).unwrap_err().contains("32 to 480"));
 }
+
+/// Kept on disk as its text and points: read and written so.
+#[test]
+fn a_text_form_is_read_and_written() {
+    let dir = std::env::temp_dir().join(format!("wc3-mcp-w3e-text-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let point = w3e_rs::Point { height: ZERO_HEIGHT, water: 0, flags: 0, variation: 0, layer: 0xF2 };
+    let t = Terrain { version: 11, tileset: b'L', custom_tilesets: 0, ground: vec![w3e_rs::Rawcode(*b"Ldrt"), w3e_rs::Rawcode(*b"Lgrs")], cliffs: vec![], width: 5, height: 5, offset_x: -256.0, offset_y: -256.0, points: vec![point; 25] };
+    let (file, kept) = (dir.join("war3map.w3e"), dir.join("war3map.w3e.bni"));
+    std::fs::write(&kept, format!("// mine\n{}", w3e_rs::text::to_text(&t))).unwrap();
+    std::fs::write(dir.join("war3map.w3e.bin"), w3e_rs::points::to_bytes(&t).unwrap()).unwrap();
+    let was = std::fs::read_to_string(&kept).unwrap();
+    call("w3e_set", &json!({"path": file, "x": 1, "y": 1, "width": 1, "height": 1, "values": {"texture": "Lgrs"}})).unwrap().unwrap();
+    let info = call("w3e_info", &json!({"path": file})).unwrap().unwrap();
+    assert!(info.to_string().contains("Lgrs"), "{info}");
+    assert!(!file.exists() && std::fs::read_to_string(&kept).unwrap() == was);
+    let now = w3e_rs::points::parse(&std::fs::read(dir.join("war3map.w3e.bin")).unwrap()).unwrap();
+    assert!(now.points != t.points && now.points[0] == t.points[0]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
