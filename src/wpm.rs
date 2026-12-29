@@ -92,7 +92,7 @@ fn open(args: &Value) -> Result<(Pathing, Option<(f32, f32)>), String> {
         (None, Some(_)) => "war3map.wpm",
         (None, None) => return Err("`path` is missing".into()),
     };
-    let bytes = crate::source::read_bytes(path, archive)?;
+    let bytes = crate::source::read_map(args, path, archive)?;
     let map = wpm_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
     let origin = crate::source::sibling(path, archive, "war3map.w3e")
         .and_then(|b| w3e_rs::parse(&b).ok())
@@ -227,7 +227,7 @@ fn cells(m: &Pathing, origin: Option<(f32, f32)>, args: &Value) -> Result<Value,
 
 fn set(args: &Value) -> Result<Value, String> {
     let path = args.get("path").and_then(Value::as_str).ok_or("`path` is missing")?;
-    let bytes = crate::source::read_bytes(path, None)?;
+    let bytes = crate::source::read_map(args, path, None)?;
     let mut m = wpm_rs::parse(&bytes).map_err(|e| format!("{path}: {e}"))?;
     let (x0, y0, w, h) = region(&m, args, false)?;
     let bits = |key: &str| -> Result<u8, String> {
@@ -253,7 +253,7 @@ fn set(args: &Value) -> Result<Value, String> {
         }
     }
     if changed > 0 {
-        crate::source::write(path, m.to_bytes().map_err(|e| format!("{path}: {e}"))?)?;
+        crate::source::write_map(args, path, false, &m.to_bytes().map_err(|e| format!("{path}: {e}"))?)?;
     }
     Ok(json!({"cells": w * h, "changed": changed}))
 }
