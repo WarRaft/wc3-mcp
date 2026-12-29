@@ -205,6 +205,7 @@ fn brush(args: &Value) -> Result<Value, String> {
         Some(t) => Some(w3e_rs::Rawcode::parse(t).ok_or(format!("{t} isn't a tile id"))?),
         None => None,
     };
+    let (shape, mask) = Shape::read(args)?;
     let brush = Brush {
         tool,
         size: number("size").unwrap_or(4.0),
@@ -215,14 +216,8 @@ fn brush(args: &Value) -> Result<Value, String> {
         variation: args.get("variation").and_then(Value::as_i64).unwrap_or(-1) as i32,
         pull: args.get("pull").and_then(Value::as_bool).unwrap_or(true),
         again: args.get("again").and_then(Value::as_bool).unwrap_or(false),
-        shape: match args.get("shape").and_then(Value::as_str) {
-            Some("square") => Shape::Square,
-            Some("diamond") => Shape::Diamond,
-            Some("mask") => Shape::Mask,
-            None | Some("circle") => Shape::Circle,
-            Some(s) => return Err(format!("no shape {s:?}: circle, square, diamond, mask")),
-        },
-        mask: mask_rows(args)?,
+        shape,
+        mask,
     };
     let mut t = w3e_rs::parse(&crate::source::read_map(args, path, None)?).map_err(|e| format!("{path}: {e}"))?;
     let (cx, cy) = ((x - t.offset_x) / w3e_rs::CELL, (y - t.offset_y) / w3e_rs::CELL);
@@ -567,26 +562,3 @@ fn set(args: &Value) -> Result<Value, String> {
 #[cfg(test)]
 #[path = "w3e.test.rs"]
 mod tests;
-
-/// A drawn shape (`shape` mask): `mask`'s rows, the north first, `#` a
-/// cell on (a string of them split by `/`); as the editor keeps them (rows
-/// from the south, square).
-fn mask_rows(args: &Value) -> Result<Vec<u8>, String> {
-    let rows: Vec<String> = match args.get("mask") {
-        None => return Ok(Vec::new()),
-        Some(Value::String(t)) => t.split('/').map(str::to_string).collect(),
-        Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
-        Some(_) => return Err("`mask`: rows of text, # a cell on".into()),
-    };
-    let n = rows.len().max(rows.iter().map(|r| r.chars().count()).max().unwrap_or(0));
-    if n == 0 || n > wc3_editor::edit::MASK_MAX {
-        return Err(format!("`mask`: 1 to {} cells across", wc3_editor::edit::MASK_MAX));
-    }
-    let mut cells = vec![0u8; n * n];
-    for (k, row) in rows.iter().enumerate() {
-        for (x, ch) in row.chars().enumerate() {
-            cells[(n - 1 - k) * n + x] = u8::from(ch == '#');
-        }
-    }
-    Ok(cells)
-}
