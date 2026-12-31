@@ -27,6 +27,11 @@ fn outline_get_check_html() {
     let bad = run("txt2_check", json!({"text": ">> x\nopen\n"})).unwrap();
     assert_eq!(bad["errors"][0]["line"], 1);
 
+    let picture = json!({"text": "((image center\n[файл: a.png]\n))\n"});
+    assert_eq!(run("txt2_check", picture.clone()).unwrap()["ok"], true);
+    let o = run("txt2_outline", picture).unwrap();
+    assert_eq!((&o["outline"][0]["align"], &o["outline"][0]["parts"][0]["name"]), (&json!("center"), &json!("a.png")));
+
     let html = run("txt2_html", json!({"text": "*b*"})).unwrap();
     assert_eq!(html, "<p data-line=\"1\"><b>b</b></p>\n");
     let out = std::env::temp_dir().join(format!("wc3-mcp-txt2-{}.html", std::process::id()));

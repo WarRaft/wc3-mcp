@@ -46,7 +46,7 @@ pub fn tools() -> Value {
         },
         {
             "name": "txt2_outline",
-            "description": "The structure of a txt2 text, each part with its first and last line: headings, spoilers ((кат, >>) with their titles, quotes, aligned blocks, layouts and columns, code (language, lines), tables (rows, columns), lists, images, galleries, videos, polls, tiles, progress bars; `paragraphs: true` adds paragraphs. Read a part's text with txt2_get or the lines.",
+            "description": "The structure of a txt2 text, each part with its first and last line: headings, spoilers ((кат, >>) with their titles, quotes, aligned blocks, layouts and columns, code (language, lines), tables (rows, columns), lists, images, attached files, galleries, videos, polls, tiles, progress bars; `paragraphs: true` adds paragraphs. Read a part's text with txt2_get or the lines.",
             "inputSchema": {"type": "object", "properties": with(json!({"paragraphs": {"type": "boolean"}}))},
         },
         {
@@ -127,6 +127,17 @@ fn node(b: &Block, paragraphs: bool) -> Option<Value> {
             v["align"] = json!(format!("{align:?}").to_lowercase());
             children = blocks;
             "aligned"
+        }
+        BlockKind::Image { align, blocks } => {
+            if let Some(a) = align {
+                v["align"] = json!(format!("{a:?}").to_lowercase());
+            }
+            children = blocks;
+            "image block"
+        }
+        BlockKind::File(name) => {
+            v["name"] = json!(name);
+            "file"
         }
         BlockKind::Layout(blocks) => {
             children = blocks;
@@ -212,6 +223,7 @@ fn walk<'a>(blocks: &'a [Block], out: &mut Vec<(&'a [Block], usize)>) {
             BlockKind::Spoiler { blocks, .. }
             | BlockKind::Quote(blocks)
             | BlockKind::Aligned { blocks, .. }
+            | BlockKind::Image { blocks, .. }
             | BlockKind::Layout(blocks)
             | BlockKind::Column { blocks, .. } => blocks,
             _ => &[],
