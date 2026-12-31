@@ -467,6 +467,8 @@ fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&
             std::fs::write(&to, get(&format!("/api/assets/{}", t["key"].as_str().unwrap_or_default()))?).map_err(|e| Skip::Stop(e.to_string()))?;
         }
         request["path"] = json!(file);
+        // (The file is named by its key: a portrait is known by its name.)
+        request["called"] = m["name"].clone();
     }
     let drawn = crate::image::bridge(&request).map_err(|e| if e.starts_with("the WC3 extension") { Skip::Stop(e) } else { Skip::Failed(e) })?;
     let still = PathBuf::from(drawn["still"].as_str().ok_or_else(|| Skip::Failed("no still drawn".into()))?);
@@ -486,7 +488,7 @@ fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&
     };
     ureq::put(&format!("{site}/api/previews/{key}"))
         .set("Authorization", &format!("Bearer {token}"))
-        .send_json(json!({ "still": s["id"], "animation": a.as_ref().map(|a| a["id"].clone()) }))
+        .send_json(json!({ "still": s["id"], "animation": a.as_ref().map(|a| a["id"].clone()), "drawer": drawn["drawer"] }))
         .map_err(|e| Skip::Later(format!("kept: {}", refused(e))))?;
     let picture = std::fs::read(&still).ok().and_then(|b| {
         let t = wc3_server::texture::decode(&b);
