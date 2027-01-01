@@ -490,6 +490,10 @@ fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&
         request["path"] = json!(file);
         // (The file is named by its key: a portrait is known by its name.)
         request["called"] = m["name"].clone();
+        // (The game's textures it names: that project's game's.)
+        if let Some(root) = project {
+            request["project"] = json!(root);
+        }
     }
     let drawn = crate::image::bridge(&request).map_err(|e| if e.starts_with("the WC3 extension") { Skip::Stop(e) } else { Skip::Failed(e) })?;
     let still = PathBuf::from(drawn["still"].as_str().ok_or_else(|| Skip::Failed("no still drawn".into()))?);
