@@ -383,7 +383,7 @@ fn previews(args: &Value) -> Result<Value, String> {
         None => None,
     };
     let mut token = token(&site)?;
-    let claim = |token: &str| ureq::get(&format!("{site}/api/previews/claim?n={n}{only}")).set("Authorization", &format!("Bearer {token}")).call();
+    let claim = |token: &str| ureq::get(&format!("{site}/api/previews/claim?dress=1&n={n}{only}")).set("Authorization", &format!("Bearer {token}")).call();
     let got: Value = match claim(&token) {
         Ok(r) => r.into_json().map_err(|e| e.to_string())?,
         Err(ureq::Error::Status(401, _)) => {
@@ -449,6 +449,8 @@ fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&
         let Some(root) = project else { return Err(Skip::Later("the game's: no project given to draw it with".into())) };
         request["project"] = json!(root);
         request["gamepath"] = json!(gamepath);
+        // (In the game's textures the site says: a tree in its tileset's.)
+        request["dress"] = m["dress"].clone();
     } else {
         let get = |url: &str| -> Result<Vec<u8>, Skip> {
             let r = ureq::get(&format!("{site}{url}")).call().map_err(|e| Skip::Later(format!("{url}: {}", refused(e))))?;
