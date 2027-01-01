@@ -18,7 +18,7 @@
 //! Previews ([`previews`]): the site's models without one (`GET
 //! /api/previews/claim`, the right `previews`) drawn by the VS Code
 //! extension (its bridge's `preview`, previews.js: as its command "Make
-//! model previews" draws them), a user's downloaded first with its
+//! model previews" draws them; what its older ones drew marked first), a user's downloaded first with its
 //! textures, the game's read through a project's game; the still and the
 //! animation uploaded and kept on the model (`PUT /api/previews/<key>`).
 //!
@@ -384,6 +384,21 @@ fn previews(args: &Value) -> Result<Value, String> {
     };
     let mut token = token(&site)?;
     let claim = |token: &str| ureq::get(&format!("{site}/api/previews/claim?dress=1&n={n}{only}")).set("Authorization", &format!("Bearer {token}")).call();
+    // The site's queue: what older drawers made is marked first, as the
+    // extension's command does (once a run; an older extension says none).
+    static BEGUN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if post.is_none() && !BEGUN.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Ok(drawer) = crate::image::bridge(&json!({ "op": "preview.drawer" })) {
+            match ureq::post(&format!("{site}/api/previews/start")).set("Authorization", &format!("Bearer {token}")).send_json(drawer) {
+                Ok(r) => {
+                    BEGUN.store(true, std::sync::atomic::Ordering::Relaxed);
+                    eprintln!("previews begun: {}", r.into_string().unwrap_or_default());
+                }
+                // (What's wrong with the token the claim says.)
+                Err(e) => eprintln!("previews not begun: {}", refused(e)),
+            }
+        }
+    }
     let got: Value = match claim(&token) {
         Ok(r) => r.into_json().map_err(|e| e.to_string())?,
         Err(ureq::Error::Status(401, _)) => {
