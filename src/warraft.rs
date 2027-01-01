@@ -400,7 +400,11 @@ fn previews(args: &Value) -> Result<Value, String> {
     let mut content = Vec::new();
     for m in got["models"].as_array().into_iter().flatten() {
         let key = m["key"].as_str().unwrap_or_default();
-        let name = m["gamepath"].as_str().or(m["name"].as_str()).unwrap_or(key).to_string();
+        let mut name = m["gamepath"].as_str().or(m["name"].as_str()).unwrap_or(key).to_string();
+        // (A recolour of it a post has: a preview of its own.)
+        if let Some(look) = m["look"].as_str() {
+            name = format!("{name} ({look})");
+        }
         let post = format!("{site}/post/{}", m["post"].as_str().unwrap_or_default());
         let dir = tmp.join(key);
         let one = preview_one(&site, &token, m, &dir, project.as_deref());
