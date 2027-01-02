@@ -460,6 +460,8 @@ fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&
     let key = m["key"].as_str().unwrap_or_default();
     std::fs::create_dir_all(dir).map_err(|e| Skip::Stop(format!("{}: {e}", dir.display())))?;
     let mut request = json!({ "op": "preview", "out": dir, "name": key });
+    // (From where the site wants it seen.)
+    request["turn"] = m["turn"].clone();
     if let Some(gamepath) = m["gamepath"].as_str() {
         let Some(root) = project else { return Err(Skip::Later("the game's: no project given to draw it with".into())) };
         request["project"] = json!(root);
@@ -513,7 +515,7 @@ fn preview_one(site: &str, token: &str, m: &Value, dir: &Path, project: Option<&
     };
     ureq::put(&format!("{site}/api/previews/{key}"))
         .set("Authorization", &format!("Bearer {token}"))
-        .send_json(json!({ "still": s["id"], "animation": a.as_ref().map(|a| a["id"].clone()), "drawer": drawn["drawer"] }))
+        .send_json(json!({ "still": s["id"], "animation": a.as_ref().map(|a| a["id"].clone()), "turn": drawn["turn"].as_i64().unwrap_or(0), "drawer": drawn["drawer"] }))
         .map_err(|e| Skip::Later(format!("kept: {}", refused(e))))?;
     let picture = std::fs::read(&still).ok().and_then(|b| {
         let t = wc3_server::texture::decode(&b);
